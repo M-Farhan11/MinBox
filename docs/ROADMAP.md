@@ -45,6 +45,9 @@ Record any deviation from the proposal here (date — decision — reason).
 - 2026-12-07 — Textual pinned to `>=8.2,<9` (was `<2`; Textual 8 is current). Dashboard installed into its own venv `/opt/minibox-dash/venv` by `install.sh`.
 - 2026-12-07 — Events panel and a "trip latch" (OOM kill / pids.max refusals stay highlighted until `a` acknowledges) added in Phase 5; process tree and stop/pause/exec/new actions remain Phase 6.
 - 2026-12-07 — Phase 5 finished in week 1 (ahead of plan).
+- 2026-12-07 — Dashboard gets `l` (logs viewer) and `d` (remove, `rm -f`) on top of the planned s/p/r/e/n — needed so a demo can be driven entirely from the dashboard, including cleanup. Stop from the dashboard uses `-t 5` (CLI default 10 s) to keep the demo moving.
+- 2026-12-07 — Process tree placed under the schedule (left column) rather than as a separate tab — the isolation/events row stays as it was.
+- 2026-12-07 — Phase 6 finished in week 1 (ahead of plan).
 
 ## Risks
 

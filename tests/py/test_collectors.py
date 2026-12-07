@@ -167,3 +167,51 @@ def test_read_events_newest_first_with_limit(tmp_path: Path) -> None:
 )
 def test_human_bytes(n: int | None, want: str) -> None:
     assert c.human_bytes(n) == want
+
+
+# --------------------------------------------------------------------------- processes
+
+
+def fake_proc(proc: Path, pid: int, ppid: int, comm: str, state: str = "S",
+              argv: list[str] | None = None, nspid: str = "", rss_kb: int = 1024) -> None:
+    d = proc / str(pid)
+    d.mkdir(parents=True)
+    (d / "stat").write_text(f"{pid} ({comm}) {state} {ppid} {pid} {pid} 0 -1 4194560 0 0\n")
+    (d / "status").write_text(f"Name:\t{comm}\nState:\t{state}\nNSpid:\t{pid}\t{nspid}\n"
+                              f"VmRSS:\t{rss_kb} kB\n")
+    (d / "cmdline").write_bytes(b"\0".join(a.encode() for a in (argv or [])) + b"\0")
+
+
+def test_read_processes_and_tree(tmp_path: Path) -> None:
+    proc, cg = tmp_path / "proc", tmp_path / "cg"
+    cg.mkdir()
+    # PID 1 of the container (host 500, parent = unshare 499 outside the cgroup), two children,
+    # one grandchild, a zombie, and a PID that exits between cgroup.procs and /proc (601).
+    fake_proc(proc, 500, 499, "sh", argv=["sh", "/demo/cpu_hog.sh", "2"], nspid="1")
+    fake_proc(proc, 510, 500, "sh", "R", ["sh", "/demo/cpu_hog.sh", "2"], nspid="2")
+    fake_proc(proc, 520, 500, "sleep", argv=["sleep", "60"], nspid="3")
+    fake_proc(proc, 530, 520, "odd) name", "Z", nspid="4", rss_kb=0)
+    (cg / "cgroup.procs").write_text("520\n500\n530\n601\n510\n")
+
+    procs = c.read_processes(cg, proc)
+
+    assert {p.host_pid for p in procs} == {500, 510, 520, 530}
+    init = next(p for p in procs if p.host_pid == 500)
+    assert (init.inner_pid, init.ppid, init.state) == (1, 499, "S")
+    assert init.cmdline == "sh /demo/cpu_hog.sh 2" and init.rss == 1024 * 1024
+    zombie = next(p for p in procs if p.host_pid == 530)
+    assert zombie.name == "odd) name" and zombie.state == "Z" and zombie.cmdline == ""
+
+    tree = c.process_tree(procs)
+    assert [(d, p.host_pid) for d, p in tree] == [(0, 500), (1, 510), (1, 520), (2, 530)]
+
+
+def test_read_processes_missing_cgroup(tmp_path: Path) -> None:
+    assert c.read_processes(tmp_path / "gone", tmp_path) == []
+
+
+def test_list_images(tmp_path: Path) -> None:
+    (tmp_path / "images" / "alpine" / "rootfs").mkdir(parents=True)
+    (tmp_path / "images" / "half-imported").mkdir()
+    assert c.list_images(tmp_path) == ["alpine"]
+    assert c.list_images(tmp_path / "none") == []

@@ -11,7 +11,7 @@ Status legend: ⬜ not started · 🟨 in progress · ✅ done
 | 3 | Resource limits: cgroups v2 | ✅ | 1 |
 | 4 | Lifecycle commands | ✅ | 1 |
 | 5 | Dashboard core | ✅ | 1 |
-| 6 | Dashboard advanced + actions | ⬜ | 3 |
+| 6 | Dashboard advanced + actions | ✅ | 1 |
 | 7 | Networking (optional) | ⬜ | 3 |
 | 8 | Testing, hardening, UI polish | ⬜ | 3 |
 | 9 | Report, demo, viva prep | ⬜ | 3 |
@@ -102,14 +102,20 @@ OOM-killed at ~52 MiB (exit 137, `oom_killed`); fork bomb held at 20/20 with hos
 
 **Exit:** dashboard shows live data for running containers.
 
-## Phase 6 — Dashboard advanced
+## Phase 6 — Dashboard advanced ✅
 
-- [ ] Process tree (inside PID / host PID via `NSpid`)
-- [ ] Events log (tail `events.log`, OOM highlighted)
-- [ ] Key actions: s/p/r/e/n/q → call `minibox`; confirmations; error toasts
-- [ ] "New container" form (image, cmd, limits)
+- [x] Process tree (inside PID / host PID via `NSpid`): `read_processes` (cgroup.procs → `/proc/<pid>/stat|status|cmdline`), `process_tree`, `ProcessPanel` under the schedule
+- [x] Events log (tail `events.log`, OOM highlighted) — done in Phase 5
+- [x] Key actions: n/s/p/r/e/l/d/a/q → call `minibox` (`actions.py`, worker thread); keys greyed when they don't apply; confirmations for stop/remove; error toasts with the CLI's message
+- [x] `e` exec: dashboard suspends, `minibox exec <id> /bin/sh` gets the terminal, dashboard resumes
+- [x] `l` logs viewer (follows `logs/<id>.log`)
+- [x] "New container" form (image, preset workload, command, cpu/mem/pids, `--net`)
+- [x] pytest: process collector + tree, image list, CLI bridge (fake `minibox`), app actions end-to-end with a fake CLI, process panel (33 tests)
+- [x] REVIEW.md: process tree, dashboard actions
 
-**Exit:** a demo can be driven entirely from the dashboard.
+**Exit:** ✅ in WSL2, from the dashboard only: new fork-bomb container (`--pids 12`) → tree showed
+12 processes held at 12/12 → pause → resume → logs → stop → remove; no state, mount or cgroup
+left (2026-12-07).
 
 ## Phase 7 — Networking (optional)
 

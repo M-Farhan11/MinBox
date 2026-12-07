@@ -82,6 +82,19 @@ class Isolation:
 
 
 @dataclass(frozen=True)
+class ProcNode:
+    """One process of a container, as the host's /proc describes it."""
+
+    host_pid: int  # PID in the host's PID namespace (what cgroup.procs lists)
+    inner_pid: int | None  # PID the container sees (last NSpid field)
+    ppid: int  # parent's host PID (/proc/<pid>/stat field 4)
+    state: str  # R running, S sleeping, D uninterruptible, Z zombie, T stopped
+    name: str  # comm: executable name, at most 15 chars
+    cmdline: str  # full argv joined by spaces ("" for zombies and kernel threads)
+    rss: int  # resident memory in bytes (VmRSS)
+
+
+@dataclass(frozen=True)
 class Event:
     """One line of events.log."""
 
@@ -222,6 +235,77 @@ def read_isolation(c: ContainerInfo, proc_root: Path = PROC_ROOT) -> Isolation |
         host_ns={ns: _ns_inode(host / "ns" / ns) for ns in NAMESPACES},
         container_ns={ns: _ns_inode(pdir / "ns" / ns) for ns in NAMESPACES},
     )
+
+
+def _parse_stat(text: str) -> tuple[str, str, int] | None:
+    """/proc/<pid>/stat is "pid (comm) state ppid ...". comm may itself contain spaces or ')',
+    so split at the LAST ')'. Returns (comm, state, ppid)."""
+    open_, close = text.find("("), text.rfind(")")
+    if open_ == -1 or close <= open_:
+        return None
+    rest = text[close + 1 :].split()
+    if len(rest) < 2:
+        return None
+    return text[open_ + 1 : close], rest[0], _int(rest[1])
+
+
+def _status_fields(status_file: Path) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for line in (_read(status_file) or "").splitlines():
+        key, _, value = line.partition(":")
+        out[key] = value.strip()
+    return out
+
+
+def read_processes(cgroup_dir: Path, proc_root: Path = PROC_ROOT) -> list[ProcNode]:
+    """Every process in a container: cgroup.procs lists the host PIDs of all processes in the
+    group (children inherit their parent's cgroup on fork, so nothing escapes it). Details come
+    from /proc/<pid>/stat, status and cmdline. Processes that exit while we read are skipped."""
+    out: list[ProcNode] = []
+    for pid_text in (_read(cgroup_dir / "cgroup.procs") or "").split():
+        pid = _int(pid_text, -1)
+        pdir = proc_root / str(pid)
+        stat = _parse_stat(_read(pdir / "stat") or "")
+        if pid < 0 or stat is None:
+            continue
+        comm, state, ppid = stat
+        fields = _status_fields(pdir / "status")
+        nspid = fields.get("NSpid", "").split()
+        rss_kb = fields.get("VmRSS", "0 kB").split()[0]
+        try:
+            argv = (pdir / "cmdline").read_bytes().split(b"\0")
+            cmdline = " ".join(a.decode(errors="replace") for a in argv if a)
+        except OSError:
+            cmdline = ""
+        out.append(ProcNode(pid, _int(nspid[-1]) if nspid else None, ppid, state, comm,
+                            cmdline, _int(rss_kb) * 1024))
+    return out
+
+
+def process_tree(procs: list[ProcNode]) -> list[tuple[int, ProcNode]]:
+    """Order processes as a tree (parent before children, depth-first, by PID) and return
+    (depth, node) pairs. Roots are processes whose parent is outside the list — the container's
+    PID 1, whose parent is the host-side unshare."""
+    pids = {p.host_pid for p in procs}
+    children: dict[int, list[ProcNode]] = {}
+    for p in procs:
+        children.setdefault(p.ppid if p.ppid in pids else -1, []).append(p)
+    out: list[tuple[int, ProcNode]] = []
+    stack = [(0, p) for p in sorted(children.get(-1, []), key=lambda n: n.host_pid, reverse=True)]
+    while stack:
+        depth, node = stack.pop()
+        out.append((depth, node))
+        kids = sorted(children.get(node.host_pid, []), key=lambda n: n.host_pid, reverse=True)
+        stack.extend((depth + 1, k) for k in kids)
+    return out
+
+
+def list_images(state_root: Path = STATE_ROOT) -> list[str]:
+    """Names of imported images (images/<name>/rootfs, see lib/image.sh)."""
+    d = state_root / "images"
+    if not d.is_dir():
+        return []
+    return sorted(p.name for p in d.iterdir() if (p / "rootfs").is_dir())
 
 
 def read_events(state_root: Path = STATE_ROOT, limit: int = 50) -> list[Event]:

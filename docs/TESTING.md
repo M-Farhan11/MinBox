@@ -43,11 +43,15 @@ Dashboard (pytest, `tests/py/`, no root needed, fake trees under `tmp_path`):
 | File | Tests | Covers |
 |---|---|---|
 | `test_smoke.py` | 1 | package imports |
-| `test_collectors.py` | 14 | state list order + bad JSON skipped, every cgroup file parsed, `max` = unlimited, missing cgroup, CPU % from two samples, ns inodes + NSpid from fake `/proc`, dead process, events newest-first, byte formatting |
+| `test_collectors.py` | 17 | state list order + bad JSON skipped, every cgroup file parsed, `max` = unlimited, missing cgroup, CPU % from two samples, ns inodes + NSpid from fake `/proc`, dead process, events newest-first, byte formatting, **process list + tree** (zombie, `)` in comm, PID gone mid-read), image list |
+| `test_actions.py` | 5 | `run -d` args from the form (shlex, limits, `--net`), presets valid, fake CLI success/error message, missing binary |
 | `test_model.py` | 6 | CPU needs two samples + history, OOM trip latches → acknowledge → re-trips on next kill, pids trip (fork bomb), pids.max refusals logged once per burst, oom_killed with no cgroup, frozen = paused |
-| `test_app.py` | 2 | headless Textual: rows shown, `a` acknowledges the selected trip; empty state |
+| `test_app.py` | 4 | headless Textual: rows shown, `a` acknowledges the selected trip; empty state; **actions end-to-end with a fake `minibox`** (resume greyed for a running container, stop confirm → `stop -t 5`, failing pause → error toast, new-container form → `run -d --mem 64M …`); process panel |
 
-Last run: 23/23 passing (WSL2, Python 3.14, Textual 8.2.8, 2026-12-07). Live check: three real
+Phase 6 run: 33/33 passing (WSL2, 2026-12-07). Live check from the dashboard alone: new fork bomb
+(`--pids 12`) → tree 12/12 → pause → resume → logs → stop → remove, nothing left behind.
+
+Phase 5 run: 23/23 passing (WSL2, Python 3.14, Textual 8.2.8, 2026-12-07). Live check: three real
 containers (CPU hog at `--cpu 0.5`, mem hog at `--mem 32M`, fork bomb at `--pids 30`) — dashboard
 showed CPU held at 50 %, `OOM TRIP`, and `PIDS TRIP` with 11 refused forks.
 

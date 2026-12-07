@@ -3,6 +3,7 @@
 from .circuit import CircuitPanel
 from .events import EventsPanel
 from .isolation import IsolationPanel
+from .processes import ProcessPanel
 from .schedule import ScheduleTable
 
-__all__ = ["CircuitPanel", "EventsPanel", "IsolationPanel", "ScheduleTable"]
+__all__ = ["CircuitPanel", "EventsPanel", "IsolationPanel", "ProcessPanel", "ScheduleTable"]

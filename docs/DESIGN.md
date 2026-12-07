@@ -186,14 +186,21 @@ The critical section is kept short: read JSON → modify with `jq` → write to 
 - Textual 8.2 app, refresh every 1 s, **read-only**. Installed into `/opt/minibox-dash/venv`,
   linked as `/usr/local/bin/minibox-dash`. Structure:
   - `collectors.py` — pure functions returning dataclasses (`ContainerInfo`, `Usage`, `Isolation`,
-    `Event`); `ProcNode` arrives with the process tree in Phase 6.
+    `Event`, `ProcNode`), plus `process_tree` and `list_images`.
   - `model.py` — `Monitor.poll()` → `Row` per container: CPU % from successive samples, 2-min
     history, trip latch (`oom_kill` / `pids.events max` above the acknowledged count).
   - `widgets/` — `ScheduleTable` (container table, load/rating cells), `CircuitPanel` (block-figure
     readings, `TraceGraph` CPU trace with `cpu.max` rating line, `LimitBar` memory/PIDs),
-    `IsolationPanel`, `EventsPanel`; Phase 6 adds `ProcessTree`.
-  - `app.py` — layout + key bindings: `a` acknowledge trip, `q` quit. Phase 6 adds `s` stop,
-    `p` pause, `r` resume, `e` exec, `n` new, which call `minibox <cmd>` via `subprocess`.
+    `ProcessPanel` (tree under the schedule), `IsolationPanel`, `EventsPanel`.
+  - `actions.py` — the only way the dashboard changes anything: `run_cli` runs `minibox <args>`
+    (binary from `$MINIBOX_BIN` or `PATH`, `MINIBOX_ROOT` = the state dir shown); `run_args` builds
+    `run -d …` from the form; `PRESETS` = demo workloads with their limits.
+  - `screens.py` — modal screens: `ConfirmScreen` (stop/remove), `NewContainerScreen`, `LogScreen`.
+  - `app.py` — layout + key bindings: `n` new, `s` stop (`-t 5`), `p` pause, `r` resume, `e` exec
+    (suspends the app, runs `minibox exec <id> /bin/sh` in the terminal), `l` logs, `d` remove
+    (`rm -f`), `a` acknowledge trip, `q` quit. CLI calls run in a worker thread; `check_action`
+    greys out keys that don't fit the selected container's state; keys are off while a dialog is
+    open.
   - `theme.py` + `app.tcss` — the *Panel Schedule* theme and all styling; widgets hold no colours.
     The visual system is recorded in `DESIGN.md` at the repository root.
 - Collectors take a root path parameter so tests can point them at a fake `/sys/fs/cgroup` tree.

@@ -33,8 +33,11 @@ Screen {
     padding: 1 2;
     overflow-y: auto;
 }
-#schedule, #isolation { width: 1fr; margin-right: 2; }
+#left, #isolation { width: 1fr; margin-right: 2; }
 #circuit, #events { width: 1fr; }
+/* Left column: the schedule over the selected container's process tree. */
+#schedule { height: 1fr; margin-bottom: 1; }
+#processes { height: 1fr; scrollbar-size-vertical: 1; scrollbar-color: $wire-pids; scrollbar-background: $panel; }
 
 /* ---------------------------------------------------------------- captions */
 
@@ -92,6 +95,16 @@ CircuitPanel > .circuit--rating { color: $rating; }
 #circuit-note { color: $dim; height: auto; }
 #circuit { overflow-y: hidden; }
 
+/* ---------------------------------------------------------------- processes */
+
+#procs-body { color: $dim; text-wrap: nowrap; text-overflow: ellipsis; }
+ProcessPanel > .procs--head { color: $dim; }
+ProcessPanel > .procs--inner { color: $secondary; text-style: bold; }
+ProcessPanel > .procs--branch { color: $rating; }
+ProcessPanel > .procs--running { color: $success; text-style: bold; }
+ProcessPanel > .procs--zombie { color: $dim; text-style: italic; }
+ProcessPanel > .procs--row { color: $foreground; }
+
 /* ---------------------------------------------------------------- isolation */
 
 IsolationPanel > .iso--head { color: $dim; }
@@ -116,3 +129,21 @@ EventsPanel > .events--empty { color: $dim; }
 /* ---------------------------------------------------------------- footer (key bar) */
 
 Footer { background: $footer-background; }
+
+/* ---------------------------------------------------------------- dialogs (modal screens) */
+
+ModalScreen { align: center middle; background: $background 60%; }
+.dialog { width: 72; height: auto; max-height: 90%; background: $surface; padding: 1 2; }
+.dialog-body { margin-bottom: 1; }
+.dialog-hint { color: $dim; margin-top: 1; }
+.dialog-buttons { height: auto; align-horizontal: right; margin-top: 1; }
+.dialog-buttons Button { margin-left: 2; min-width: 10; }
+.dialog Label { color: $dim; margin-top: 1; }
+.dialog Select, .dialog Input { width: 1fr; }
+#limits { height: auto; }
+#limits > Vertical { width: 1fr; height: auto; margin-right: 1; }
+#limits > Vertical:last-of-type { margin-right: 0; }
+.dialog Checkbox { margin-top: 1; background: $surface; border: none; padding: 0; }
+#form-error { color: $error; text-style: bold; height: auto; }
+#log-dialog { width: 90%; height: 80%; }
+#log-body { height: 1fr; background: $panel; }

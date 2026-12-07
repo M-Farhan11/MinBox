@@ -429,6 +429,7 @@ sudo minibox run -d --cpu 0.5 --mem 128M alpine sh /demo/cpu_hog.sh   # trace fl
 sudo minibox run -d --mem 32M alpine sh /demo/mem_hog.sh              # OOM TRIP, event highlighted
 sudo minibox run -d --pids 30 alpine sh /demo/fork_bomb.sh            # PIDs 30/30, PIDS TRIP, refused forks counted
 sudo minibox-dash                                                     # ↑/↓ select, a acknowledge, q quit
+# or drive it all from the dashboard: n (new, presets), p/r, e (shell inside), l (logs), s, d
 ```
 
 **Likely viva questions.**
@@ -446,6 +447,73 @@ sudo minibox-dash                                                     # ↑/↓ 
 - *How do you detect an OOM kill after the cgroup is deleted?* — `_run_finalize` records
   `oom_killed` in the state file (from `memory.events` before removal); the dashboard reads that.
 - *Why a terminal UI?* — keyboard-fast, works over SSH on headless servers, fits the CLI workflow.
+
+### 12.1 Process tree 🛠️
+
+**What it shows.** Under the schedule, every process of the selected container as a tree:
+host PID, the PID the container sees, state letter, resident memory, command line.
+
+**How.** `collectors.read_processes(cgroup_dir, proc_root)`:
+1. `cgroup.procs` of the container's cgroup lists the host PIDs of **every** process in the group —
+   children inherit their parent's cgroup on `fork()`, so nothing the container starts is missing.
+2. For each PID: `/proc/<pid>/stat` → state (`R` running, `S` sleeping, `D` uninterruptible disk
+   wait, `Z` zombie, `T` stopped) and parent PID (field 4). `comm` is in parentheses and may contain
+   spaces or `)`, so the line is split at the **last** `)`.
+3. `/proc/<pid>/status` → `NSpid` (host PID … inner PID) and `VmRSS`; `/proc/<pid>/cmdline` → argv
+   (NUL-separated; empty for a zombie, which has released its memory).
+4. `collectors.process_tree` orders them parent-before-children (depth-first). The root is the
+   process whose parent is **not** in the cgroup: the container's PID 1, whose parent is the
+   host-side `unshare`.
+
+A process that exits between reading `cgroup.procs` and `/proc/<pid>` is skipped (race-free read).
+
+**Demo.** Start the fork bomb with `--pids 12`: the tree shows `sh /demo/fork_bomb.sh` (inside PID
+1) with 11 `sleep 3600` children; inside PIDs go up by 2 (29, 31, 33…). Each round of
+`( sleep 3600 & )` forks a subshell (one PID), which forks `sleep` (the next PID) and exits at
+once. The orphaned `sleep` is **re-parented to the namespace's init** — the container's PID 1 —
+which is why every `sleep` hangs directly under `sh /demo/fork_bomb.sh` in the tree.
+
+**Viva.** *What is a zombie?* — a process that exited but whose parent has not `wait()`ed for it
+yet; it keeps only its PID and exit status (state `Z`, no memory, no cmdline). *Why can the same
+process have two PIDs?* — PID namespaces nest; the kernel gives the process a number in every
+namespace from its own up to the root (`NSpid`). *Why is the container's PID 1 special?* — if it
+exits the kernel kills every other process in its namespace, and it only gets signals it has a
+handler for.
+
+### 12.2 Actions from the dashboard 🛠️
+
+**What it does.** Keys act on the selected container; keys that don't apply to its state are
+greyed (`check_action` → `None`), e.g. Resume is only live for a paused container.
+
+| Key | Runs | Kernel mechanism (see section) |
+|---|---|---|
+| `n` | form → `minibox run -d [--cpu] [--mem] [--pids] [--net] <image> <cmd>` | namespaces, overlay, cgroups (§1–7) |
+| `s` | confirm → `minibox stop -t 5 <id>` | SIGTERM, then `cgroup.kill` (§8) |
+| `p` / `r` | `minibox pause` / `resume` | `cgroup.freeze` (§8) |
+| `e` | `minibox exec <id> /bin/sh` in the real terminal | `setns(2)` via nsenter (§8) |
+| `l` | shows `logs/<id>.log`, following new output | shim's stdout/stderr redirect |
+| `d` | confirm → `minibox rm -f <id>` | umount + rmdir cgroup (§8) |
+| `a` | acknowledge trip (dashboard only) | — |
+
+**How.** `actions.run_cli` runs the CLI as a **child process** (`subprocess.run` = fork + exec,
+then `wait`), with `MINIBOX_ROOT` set to the state directory the dashboard is showing. It runs in a
+Textual **worker thread** (`@work(thread=True)`), so a `stop` that waits 5 s for SIGTERM never
+freezes the screen; the result comes back to the UI thread with `call_from_thread` and is shown as
+a toast (errors in red, with the CLI's own message). For `exec`, the dashboard **suspends** itself
+(`App.suspend()` restores the terminal), hands the terminal to `minibox exec`, and redraws when the
+shell exits — two full-screen programs can't share one terminal.
+
+The form (`screens.NewContainerScreen`) offers presets (CPU hog + `--cpu 0.5`, memory hog +
+`--mem 64M`, fork bomb + `--pids 30`) and only builds the argument list (`actions.run_args`, which
+splits the command like a shell with `shlex`). Limits are **validated by the CLI**
+(`cg_validate_limits`), so the dashboard and the shell accept exactly the same input.
+
+**Viva.** *Why not write `cgroup.freeze` directly — it's one line?* — then there would be two
+writers of the state: the dashboard could freeze a container while `minibox stop` is halfway
+through, and `state.json` would say "running" for a frozen container. Going through the CLI puts
+every change behind the same `flock`. *Why a thread, not `async`?* — `subprocess.run` blocks;
+a worker thread keeps the event loop (screen refresh, keys) running. *How does the user see
+failures?* — exit status ≠ 0 → the `minibox: error:` line from stderr becomes the toast text.
 
 ---
 

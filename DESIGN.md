@@ -187,7 +187,7 @@ A restrained industrial palette: neutral-cool enamel and paper-pale fields, one 
 
 ## Layout
 
-A character-cell grid. The copper rail (1 row) runs across the top and the key bar (1 row) across the bottom. Between them, two rows of two equal-width fields: the upper row takes the remaining height (minimum 16 rows) and holds the circuit schedule (left) and the selected circuit's instruments (right); the lower row is fixed at 14 rows (sized to the isolation table) and holds isolation (left) and events (right).
+A character-cell grid. The copper rail (1 row) runs across the top and the key bar (1 row) across the bottom. Between them, two rows of two equal-width fields: the upper row takes the remaining height (minimum 16 rows) and holds, on the left, the circuit schedule stacked over the selected container's process tree (equal heights, 1-row gutter) and, on the right, the selected circuit's instruments; the lower row is fixed at 14 rows (sized to the isolation table) and holds isolation (left) and events (right).
 
 Spacing is in cells: a 2-column edge on left and right, a 2-column gutter between fields, a 1-row gutter between rows and above the key bar. Fields pad 1 row by 2 columns. Captions take 1 row plus a 1-row gap below.
 
@@ -233,8 +233,15 @@ Rectangles of whole cells. No rounding is available or simulated. Tags and badge
 ### Events Log
 - Newest first, one line each, no wrap. Timestamps caption grey. An unacknowledged enforcement event (OOM kill, PIDs limit) is a full line of trip wash with bold trip ink and ends with "a acknowledges".
 
+### Process Tree
+- Under the schedule. Columns: host PID (ink), inside PID (bold selector blue: the container's own number, as in the isolation twin), state letter, RSS, command. Children indent under their parent with a rating-brown `└`. A running process's `R` is bold live green; zombies are italic caption grey with `<defunct>`. Header row in caption grey. Scrolls with the grey-conductor scrollbar, like the events log.
+
+### Dialogs
+- Modal fields centred over a 60 % enamel veil: field paper, 1×2 padding, a caption like any panel (the form cites `minibox run -d` as its source). Labels in caption grey above inputs; errors in bold trip red under the form. Buttons right-aligned; the destructive one (Stop, Remove) uses the error variant, the form's Run the primary variant.
+- Notifications (toasts) report the CLI's outcome; failures use the error severity and carry the CLI's own message.
+
 ### Key Bar
-- Ink ground; key caps copper with rail-cream text; descriptions in enamel.
+- Ink ground; key caps copper with rail-cream text; descriptions in enamel. Keys that don't apply to the selected container's state are shown dimmed, never hidden, so the bar does not shift as the selection moves.
 
 ### Empty and Dead States
 - Empty schedule and empty events show one caption-grey sentence telling the user the exact next command. A dead container hides the instruments and explains why in kernel terms (exit code, OOM killer, cgroup removed).
