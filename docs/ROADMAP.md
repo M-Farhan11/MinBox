@@ -36,6 +36,11 @@ Record any deviation from the proposal here (date — decision — reason).
 - 2026-12-07 — Added `image rm` (not in proposal) — needed to re-import images cleanly; trivial.
 - 2026-12-07 — Container gets a private minimal `/dev` (tmpfs + safe nodes + new devpts) — Alpine rootfs ships an empty `/dev`; binding the host's `/dev` would expose host disks.
 - 2026-12-07 — Hostname set via `/proc/sys/kernel/hostname` — the `hostname` tool rejects `_` in IDs like `mb_3f9a1c`.
+- 2026-12-07 — Container PID 1 joins its cgroup (in `container-init.sh`) instead of the launcher joining before `unshare` — same inheritance guarantee, but the supervisor stays outside the cgroup, so `cgroup.procs` is exactly the container and a group OOM kill can't take the supervisor.
+- 2026-12-07 — `memory.oom.group=1` — on OOM the whole container dies (clean `oom_killed`), not one random process.
+- 2026-12-07 — Detached containers use a per-container "shim" (`setsid`) instead of a daemon — no long-running service needed; it reaps the container and records the exit.
+- 2026-12-07 — Demo workloads bind-mounted read-only at `/demo` in every container — lets the demo run them without copying files into images.
+- 2026-12-07 — Phase 4 finished in week 1 (ahead of plan).
 
 ## Risks
 

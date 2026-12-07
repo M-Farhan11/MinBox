@@ -2,12 +2,15 @@
 # container-init.sh — runs INSIDE the container's new namespaces, just before chroot.
 #
 # Started by run.sh as:  unshare --pid --fork --mount --uts --ipc --mount-proc=<root>/proc \
-#                            bash container-init.sh <id> <root> <cmd...>
+#                            bash container-init.sh <id> <root> <cgroup dir> <cmd...>
 #
 # At this point this process is already PID 1 of a new PID namespace, in its own mount, UTS and
 # IPC namespaces, and a fresh /proc is mounted at <root>/proc. We still see the HOST filesystem
 # (chroot has not happened yet), which lets us use host tools to finish the setup:
 #
+#   0. cgroup    → move ourselves into the container's cgroup BEFORE running any user code, so
+#                  every process the container ever creates inherits it (fork copies cgroup
+#                  membership) and cannot escape the limits.
 #   1. hostname  → changes only the container's UTS namespace, not the host's name.
 #   2. /dev      → a minimal private /dev (tmpfs + a few safe device nodes). Done in our private
 #                  mount namespace, so none of these mounts are visible on the host and they all
@@ -18,7 +21,11 @@ set -Eeuo pipefail
 
 id="$1"
 root="$2"
-shift 2
+cgroup="$3"
+shift 3
+
+# 0. cgroup: "0" = the writing process itself (our host PID differs from our PID 1 here).
+echo 0 >"$cgroup/cgroup.procs"
 
 # 1. UTS namespace: our own hostname. /proc/sys/kernel/hostname is per-UTS-namespace, so this
 #    write (the sethostname syscall underneath) changes only the container's name. We write it
@@ -40,6 +47,14 @@ ln -s /proc/self/fd   "$root/dev/fd"
 ln -s /proc/self/fd/0 "$root/dev/stdin"
 ln -s /proc/self/fd/1 "$root/dev/stdout"
 ln -s /proc/self/fd/2 "$root/dev/stderr"
+
+# Demo workloads (cpu_hog.sh, mem_hog.sh, fork_bomb.sh) appear read-only at /demo. A bind mount
+# in our private mount namespace: the host's mount table does not change.
+demo="$(cd "$(dirname "$0")/../scripts/demo" 2>/dev/null && pwd)" || demo=""
+if [[ -n "$demo" ]]; then
+    mkdir -p "$root/demo"
+    mount --bind -o ro "$demo" "$root/demo"
+fi
 
 # 3. Filesystem: switch root and exec the command with a clean environment.
 #    exec keeps the PID (still 1); env -i drops the host's environment variables.

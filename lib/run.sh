@@ -2,10 +2,16 @@
 # run.sh — start a container.
 #
 # OS concepts: PROCESS CREATION (fork/exec), NAMESPACES (PID, mount, UTS, IPC), FILE SYSTEMS
-# (overlayfs copy-on-write, chroot). Exact sequence: docs/DESIGN.md §5.
+# (overlayfs copy-on-write, chroot), RESOURCE LIMITS (cgroups v2). Sequence: docs/DESIGN.md §5.
 #
-#   overlay_mount → state "created" → unshare(+fork) → container-init.sh → chroot → exec cmd
-#                 → record host PID, state "running" → wait → state "exited" → overlay_umount
+#   _run_prepare:  state "created" → overlay_mount → cgroup + limits
+#   _run_launch:   unshare(+fork) → container-init.sh (join cgroup, hostname, /dev, chroot, exec)
+#                  → record host PID, state "running" → wait
+#   _run_finalize: state "exited" | "stopped" | "oom_killed" → overlay_umount
+#
+# Foreground: minibox itself runs _run_launch and waits. Detached (-d): a "shim" process started
+# with setsid runs _run_launch in its own session, so it outlives the terminal and is the one that
+# waits for the container and records how it ended (the same role containerd-shim plays).
 
 # ---------------------------------------------------------------- overlayfs ----------------------
 
@@ -28,9 +34,10 @@ overlay_mount() {
 overlay_umount() {
     local merged
     merged="$(overlay_dir "$1")/merged"
-    if mountpoint -q "$merged"; then
-        umount "$merged" 2>/dev/null || umount -l "$merged"   # lazy if something still holds it
-    fi
+    mountpoint -q "$merged" || return 0
+    umount "$merged" 2>/dev/null && return 0
+    mountpoint -q "$merged" || return 0                  # someone else unmounted it meanwhile
+    umount -l "$merged"                                  # lazy if something still holds it
 }
 
 # ---------------------------------------------------------------- helpers ------------------------
@@ -48,6 +55,8 @@ _find_container_pid() {
     return 1
 }
 
+log_path() { printf '%s/%s.log\n' "$MB_LOGS" "$1"; }
+
 run_usage() {
     cat <<EOF
 Usage: minibox run [options] <image> [cmd [args...]]
@@ -55,12 +64,14 @@ Usage: minibox run [options] <image> [cmd [args...]]
 Run <cmd> (default: /bin/sh) as PID 1 of a new container built from <image>.
 
 Options:
-  -d, --detach        Run in the background and print the container ID   (Phase 4)
-      --cpu N         CPU limit in cores, e.g. 0.5                       (Phase 3)
-      --mem SIZE      Memory limit, e.g. 128M                            (Phase 3)
-      --pids N        Maximum number of processes                        (Phase 3)
-      --net           Give the container its own network                 (Phase 7)
+  -d, --detach        Run in the background and print the container ID
+      --cpu N         CPU limit in cores, e.g. 0.5           (cgroup cpu.max)
+      --mem SIZE      Memory limit, e.g. 128M; OOM-kill above (cgroup memory.max)
+      --pids N        Maximum number of processes            (cgroup pids.max)
+      --net           Give the container its own network     (Phase 7)
   -h, --help          Show this help
+
+Demo workloads are mounted read-only at /demo inside every container.
 EOF
 }
 
@@ -92,43 +103,110 @@ run_container() {
     local cmd=("$@")
     (( ${#cmd[@]} )) || cmd=(/bin/sh)
 
-    # Features that belong to later phases — fail clearly rather than silently ignore them.
-    (( detach == 0 )) || not_implemented "run --detach" "Phase 4"
-    [[ -z "$cpu$mem$pids" ]] || not_implemented "resource limits (--cpu/--mem/--pids)" "Phase 3"
     (( net == 0 )) || not_implemented "run --net" "Phase 7"
+    cg_validate_limits "$cpu" "$mem" "$pids"
 
     require_root
+    require_cgroup_v2
     ensure_dirs
-    local lower
+    local lower id
     lower="$(image_path "$image")"
+
+    id="$(_run_prepare "$image" "$lower" "$detach" "$cpu" "$mem" "$pids" "${cmd[@]}")"
+
+    if (( detach )); then
+        _run_detach "$id"
+    else
+        _run_launch "$id"
+    fi
+}
+
+# Create state, overlay and cgroup for a new container; print its ID. Rolls back on failure.
+_run_prepare() {
+    local image="$1" lower="$2" detach="$3" cpu="$4" mem="$5" pids="$6"
+    shift 6
+    local id dir
 
     # Reserve an ID and write the initial state under the lock, so two concurrent `run`s
     # can never pick the same ID.
-    local id dir merged
     state_lock
     id="$(new_container_id)"
     dir="$(overlay_dir "$id")"
-    merged="$dir/merged"
     jq -n --arg id "$id" --arg image "$image" --arg at "$(now_iso)" \
-          --arg cg "$MB_CGROUP_ROOT/$id" --arg rootfs "$merged" \
-          --argjson detached false \
+          --arg cg "$(cg_path "$id")" --arg rootfs "$dir/merged" \
+          --argjson detached "$( (( detach )) && echo true || echo false )" \
+          --arg cpu "$cpu" --arg mem "$mem" --arg pids "$pids" \
           '{id: $id, image: $image, command: $ARGS.positional, status: "created",
             pid: null, created_at: $at, finished_at: null, exit_code: null,
-            limits: {cpu: null, mem: null, pids: null},
-            cgroup: $cg, rootfs: $rootfs, detached: $detached, net: null}' \
-          --args "${cmd[@]}" | state_write "$id"
+            limits: {cpu: ($cpu | if . == "" then null else . end),
+                     mem: ($mem | if . == "" then null else . end),
+                     pids: ($pids | if . == "" then null else tonumber end)},
+            cgroup: $cg, rootfs: $rootfs, detached: $detached, net: null,
+            stop_requested: false}' \
+          --args -- "$@" | state_write "$id"   # "--": a "-c" in the command is not a jq option
     state_unlock
 
-    # If anything fails before the container is running, undo everything we set up.
+    # If anything fails before the container is launched (a failing command, or a `die` — this
+    # runs in a $(...) subshell, so die's exit fires EXIT), undo everything we set up.
     # shellcheck disable=SC2064  # expand $id now, on purpose
-    trap "_run_rollback '$id'" ERR
-
+    trap "_run_rollback '$id'" ERR EXIT
     overlay_mount "$id" "$lower"
-    event_append "$id" created "image $image"
+    cg_create "$id"
+    cg_set_limits "$id" "$cpu" "$mem" "$pids"
+    trap - ERR EXIT
 
-    # ---- Launch. ----
+    event_append "$id" created "image $image${cpu:+, cpu $cpu}${mem:+, mem $mem}${pids:+, pids $pids}"
+    printf '%s\n' "$id"
+}
+
+# Undo a partially prepared container (called from the ERR/EXIT trap).
+_run_rollback() {
+    local id="$1"
+    trap - ERR EXIT
+    log_warn "setup of $id failed, rolling back"
+    overlay_umount "$id"
+    rm -rf "$(overlay_dir "$id")"
+    rmdir "$(cg_path "$id")" 2>/dev/null || true
+    state_delete "$id"
+    exit 1
+}
+
+# Detached: start the shim in a new session with output going to the log file, wait until the
+# container is running, print its ID.
+#   setsid -f  fork + setsid(): new session, no controlling terminal → no SIGHUP/SIGINT from ours.
+#   3>&-       don't leak extra file descriptors (e.g. a test harness's pipe) to the shim.
+_run_detach() {
+    local id="$1" log status _
+    log="$(log_path "$id")"
+    : >"$log"
+    setsid -f bash "$MB_HOME/bin/minibox" __shim "$id" </dev/null >>"$log" 2>&1 3>&-
+    for _ in $(seq 1 100); do
+        status="$(state_get "$id" .status)"
+        [[ "$status" != created ]] && break
+        sleep 0.05
+    done
+    [[ "$status" != created ]] || die "container $id did not start (see: minibox logs $id)"
+    printf '%s\n' "$id"
+}
+
+# Hidden verb used by _run_detach: `minibox __shim <id>`.
+run_shim() {
+    require_root
+    _run_launch "$1"
+}
+
+# Start the container's processes and wait for them to finish. Returns the container's exit code.
+_run_launch() {
+    local id="$1" merged cg cmd=()
+    merged="$(state_get "$id" .rootfs)"
+    cg="$(state_get "$id" .cgroup)"
+    mapfile -t cmd < <(state_get "$id" '.command[]')
+    # Remember who is waiting for this container: `ps` only repairs the status of a dead
+    # container itself if this process is gone too.
+    state_update "$id" '.monitor_pid = ($p | tonumber)' --arg p "$$"
+
     # unshare creates new namespaces and forks; the child (PID 1 inside) runs container-init.sh,
-    # which sets the hostname, builds /dev, then chroots and execs the command.
+    # which joins the cgroup, sets the hostname, builds /dev, then chroots and execs the command.
     #   --pid --fork       new PID namespace; the forked child is PID 1 in it
     #   --mount            private mount table (mounts inside don't reach the host)
     #   --uts              own hostname
@@ -139,11 +217,10 @@ run_container() {
     # (non-interactive bash would otherwise give background jobs /dev/null).
     unshare --pid --fork --mount --uts --ipc \
             --mount-proc="$merged/proc" --kill-child \
-            bash "$MB_HOME/lib/container-init.sh" "$id" "$merged" "${cmd[@]}" <&0 &
+            bash "$MB_HOME/lib/container-init.sh" "$id" "$merged" "$cg" "${cmd[@]}" <&0 &
     local unshare_pid=$! cpid
     cpid="$(_find_container_pid "$unshare_pid")" || cpid=""
 
-    trap - ERR
     if [[ -n "$cpid" ]]; then
         state_update "$id" '.status = "running" | .pid = ($p | tonumber)' --arg p "$cpid"
         event_append "$id" started "pid $cpid, cmd ${cmd[*]}"
@@ -158,26 +235,46 @@ run_container() {
     local rc=0
     while :; do
         rc=0
-        wait "$unshare_pid" || rc=$?
+        # 2>/dev/null: no "Killed ..." job notice from bash when the container dies by a signal.
+        wait "$unshare_pid" 2>/dev/null || rc=$?
         kill -0 "$unshare_pid" 2>/dev/null || break   # really finished (not just interrupted)
     done
     trap - INT TERM HUP
 
-    # ---- Container exited. ----
-    state_update "$id" \
-        '.status = "exited" | .pid = null | .exit_code = ($rc | tonumber) | .finished_at = $at' \
-        --arg rc "$rc" --arg at "$(now_iso)"
-    event_append "$id" exited "exit code $rc"
-    overlay_umount "$id"
+    _run_finalize "$id" "$rc"
     return "$rc"
 }
 
-# Undo a partially started container (called from the ERR trap).
-_run_rollback() {
-    local id="$1"
-    trap - ERR
-    log_warn "setup of $id failed, rolling back"
+# Release the container's mount and record how it ended. Safe to call more than once and from
+# different processes (the shim, `stop`, `ps`): only the first call — under the lock — changes
+# anything. <rc> may be "" when the exit code is unknown (the waiting process died).
+#   oom_killed  memory.events oom_kill > 0  (the kernel's OOM killer fired in this cgroup)
+#   stopped     `minibox stop` asked for it
+#   exited      the command finished by itself
+_run_finalize() {
+    local id="$1" rc="${2:-}" status oom
+    state_lock
+    status="$(state_get "$id" .status 2>/dev/null)" || { state_unlock; return 0; }
+    if [[ "$status" != created && "$status" != running && "$status" != paused ]]; then
+        state_unlock
+        return 0
+    fi
+    # Unmount before the status changes: whoever sees the final status (e.g. `rm`) may rely on
+    # the overlay being released.
     overlay_umount "$id"
-    rm -rf "$(overlay_dir "$id")"
-    state_delete "$id"
+    oom="$(cg_oom_count "$id")"
+    state_update "$id" \
+        '.status = (if ($oom | tonumber) > 0 then "oom_killed"
+                    elif .stop_requested then "stopped" else "exited" end)
+         | .pid = null | .finished_at = $at
+         | .exit_code = (if $rc == "" then null else ($rc | tonumber) end)' \
+        --arg rc "$rc" --arg oom "$oom" --arg at "$(now_iso)"
+    status="$(state_get "$id" .status)"
+    state_unlock
+
+    if [[ "$status" == oom_killed ]]; then
+        event_append "$id" oom_kill             "memory.max $(state_get "$id" '.limits.mem // "?"') reached, exit code ${rc:-unknown}"
+    else
+        event_append "$id" "$status" "exit code ${rc:-unknown}"
+    fi
 }

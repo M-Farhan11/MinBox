@@ -8,8 +8,8 @@ Status legend: ⬜ not started · 🟨 in progress · ✅ done
 | 0 | Project bootstrap | ✅ | 1 |
 | 1 | Foundations: CLI, images, state | ✅ | 1 |
 | 2 | Isolation: overlayfs + namespaces + chroot | ✅ | 1 |
-| 3 | Resource limits: cgroups v2 | ⬜ | 1 |
-| 4 | Lifecycle commands | ⬜ | 2 |
+| 3 | Resource limits: cgroups v2 | ✅ | 1 |
+| 4 | Lifecycle commands | ✅ | 1 |
 | 5 | Dashboard core | ⬜ | 2 |
 | 6 | Dashboard advanced + actions | ⬜ | 3 |
 | 7 | Networking (optional) | ⬜ | 3 |
@@ -56,31 +56,36 @@ Status legend: ⬜ not started · 🟨 in progress · ✅ done
 
 **Exit:** ✅ `sudo minibox run alpine /bin/sh` gives an isolated shell where `ps` shows only its processes.
 
-## Phase 3 — Resource limits
+## Phase 3 — Resource limits ✅
 
-- [ ] `cg_init`: enable `+cpu +memory +pids` in root and `minibox/` `cgroup.subtree_control`
-- [ ] `cg_create`, `cg_set_limits` (`cpu.max`, `memory.max`, `memory.swap.max=0`, `pids.max`), `cg_add_pid`
-- [ ] Join cgroup **before** unshare so all descendants inherit
-- [ ] `cg_usage` (cpu usage_usec, memory.current, pids.current, oom_kill count, throttled)
-- [ ] Detect OOM-kill → status `oom_killed` + event
-- [ ] Demo scripts: `cpu_hog.sh`, `mem_hog.sh`, `fork_bomb.sh` — verify each limit holds, host stays responsive
-- [ ] REVIEW.md: cgroups v2, CPU scheduling quota, memory + OOM killer, pids/fork bomb
+- [x] `cg_init`: enable `+cpu +memory +pids` in root and `minibox/` `cgroup.subtree_control`
+- [x] `cg_create`, `cg_validate_limits`, `cg_set_limits` (`cpu.max`, `memory.max`, `memory.swap.max=0`, `pids.max`, `memory.oom.group=1`), `cg_add_pid`
+- [x] Join cgroup before any user code runs — container PID 1 writes `0` to `cgroup.procs` in `container-init.sh` (launcher/shim stay outside the cgroup)
+- [x] `cg_usage` (cpu usage_usec, throttling, memory.current/max, oom_kill, pids.current/max, pids.events, frozen)
+- [x] Detect OOM-kill → status `oom_killed` + `oom_kill` event (`_run_finalize`)
+- [x] Demo scripts: `cpu_hog.sh`, `mem_hog.sh`, `fork_bomb.sh` (bind-mounted at `/demo`) — each limit verified, host stays responsive
+- [x] bats: `int_limits.bats` (7 tests)
+- [x] REVIEW.md: cgroups v2, CPU scheduling quota, memory + OOM killer, pids/fork bomb
 
-**Exit:** CPU hog capped at 50 %, mem hog OOM-killed at limit, fork bomb stops at pids.max.
+**Exit:** ✅ 2 busy loops under `--cpu 0.5` used 1012 ms CPU in 2000 ms; `mem_hog` under 64M
+OOM-killed at ~52 MiB (exit 137, `oom_killed`); fork bomb held at 20/20 with host load 0.4
+(WSL2, 2026-12-07).
 
-## Phase 4 — Lifecycle
+## Phase 4 — Lifecycle ✅
 
-- [ ] `run -d` (detached via `setsid`, logs to file), prints ID
-- [ ] `ps` / `ps -a` table with live status + usage
-- [ ] `exec` via `nsenter` + join cgroup
-- [ ] `stop` (SIGTERM → timeout → `cgroup.kill`/SIGKILL)
-- [ ] `pause` / `resume` via `cgroup.freeze`
-- [ ] `logs [-f]`
-- [ ] `rm [-f]` full cleanup (umount, rmdir cgroup, overlay, state)
-- [ ] Concurrency test: parallel `run -d` ×10 → state consistent
-- [ ] REVIEW.md: signals & process states, freezer, synchronization
+- [x] `run -d` (shim via `setsid -f`, logs to file), prints ID; shim reaps the container and records the exit
+- [x] `ps` / `ps -a` table with live status + usage (CPU %, MEM/limit, PIDS/limit); repairs status if container and shim died
+- [x] `exec` via `nsenter` + join cgroup
+- [x] `stop [-t]` (SIGTERM → timeout → `cgroup.kill`/SIGKILL; thaws a paused container first)
+- [x] `pause` / `resume` via `cgroup.freeze`
+- [x] `logs [-f]`
+- [x] `rm [-f]` full cleanup (umount, rmdir cgroup, overlay, log, state)
+- [x] Concurrency test: parallel `run -d` ×10 → state consistent
+- [x] bats: `int_lifecycle.bats` (12 tests)
+- [x] REVIEW.md: signals & process states, shim, freezer, exec/nsenter, synchronization
 
-**Exit:** full lifecycle on 3 detached containers without leaks (no stray mounts/cgroups).
+**Exit:** ✅ full lifecycle on detached containers with no stray mounts/cgroups after `rm`
+(checked by tests + `ls /sys/fs/cgroup/minibox`, `findmnt`) — WSL2, 2026-12-07.
 
 ## Phase 5 — Dashboard core
 

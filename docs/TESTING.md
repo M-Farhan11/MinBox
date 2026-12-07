@@ -32,9 +32,14 @@ Every test uses its own `MINIBOX_ROOT` under the bats temp dir — tests never t
 | `unit_common.bats` | 6 | parse_size, human_size, gen_id, die, CLI help/version/unknown |
 | `unit_state.bats` | 9 | state round trip, atomic write, update, list order, resolve_id, **25-process flock race**, re-entrant lock, events |
 | `int_image.bats` | 2 | import/list/rm, rejects duplicates / bad names / non-rootfs |
-| `int_run.bats` | 11 | PID 1, private /proc, hostname, ns inodes differ, exit codes, 127, CoW + whiteout, clean image per container, /dev, events, no leaked mounts |
+| `int_run.bats` | 12 | PID 1, private /proc, hostname, ns inodes differ, exit codes, 127, CoW + whiteout, clean image per container, /dev, events, no leaked mounts, args passed through verbatim |
+| `int_limits.bats` | 7 | limit files written, unlimited default, all processes in the cgroup, **CPU cap measured**, **OOM → oom_killed**, **fork bomb held at pids.max**, invalid limits rejected |
+| `int_lifecycle.bats` | 12 | run -d + logs, detached exit code, ps/ps -a, exec (ns + cgroup + exit code), stop via SIGTERM, stop → SIGKILL fallback, pause/resume (no CPU while frozen), stop/rm of paused, logs -f, rm cleanup (state/overlay/log/cgroup/mount), ps repairs dead shim, **10 parallel run -d** |
 
-Last run: 28/28 passing (WSL2 Ubuntu 26.04, kernel 6.18, 2026-12-07).
+Container suites remove every container they created in `teardown_file` (`remove_all_containers`).
+
+Last run: 48/48 passing, twice in a row, no leftover cgroups or mounts (WSL2 Ubuntu 26.04,
+kernel 6.18, 2026-12-07).
 
 ## Integration checklist (per command)
 

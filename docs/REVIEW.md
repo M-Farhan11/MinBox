@@ -165,48 +165,188 @@ ls /var/lib/minibox/images/alpine/rootfs/etc/motd   # still in the image
 the host (and later `exec`, the dashboard) can see the container's files, and the `upper/` survives
 after exit for inspection until `rm`.
 
-## 4. cgroups v2 — overview 📘
+## 4. cgroups v2 — overview 🛠️
 
-Control groups organise processes in a hierarchy at `/sys/fs/cgroup`. Each directory is a group;
-writing a PID to `cgroup.procs` moves the process there. Children of a process start in the
-parent's cgroup → we move the launcher **before** starting the container so everything inherits.
-Controllers (`cpu`, `memory`, `pids`) must be enabled in the parent's `cgroup.subtree_control`.
-v2 has a **single unified hierarchy** (v1 had one tree per controller).
+**What:** every container gets its own control group `/sys/fs/cgroup/minibox/<id>`, even without
+limits — it is also how MiniBox measures usage, freezes (`pause`) and kills (`stop`) the container.
 
-## 5. CPU scheduling — `cpu.max` / `cpu.weight` 📘
+**How:** a cgroup is a directory in the cgroup2 filesystem. Every process belongs to exactly one
+cgroup, and `fork()` puts the child in its parent's cgroup. Writing a PID to `cgroup.procs` moves
+a process. v2 has a **single unified hierarchy** (v1 had one tree per controller).
 
-- `cpu.max = "50000 100000"` → at most 50 ms of CPU time per 100 ms period = 0.5 CPU. Enforced by
-  the CFS **bandwidth controller**: once the quota is used, the group is **throttled** until the
-  next period (`cpu.stat` → `nr_throttled`, `throttled_usec`).
-- `cpu.weight` (1–10000, default 100) → proportional share only under contention.
-- Quota = hard cap; weight = relative priority.
+1. `cg_init` writes `+cpu +memory +pids` to `cgroup.subtree_control` of the root and of
+   `minibox/` — a controller can only be used in a cgroup if the parent delegates it.
+   **No-internal-processes rule:** a non-root cgroup that delegates controllers may not hold
+   processes itself, so `minibox/` stays empty; only the leaves `minibox/<id>` hold processes.
+2. `cg_create` + `cg_set_limits` (in `_run_prepare`, before anything runs).
+3. `container-init.sh` (the container's PID 1, before it `exec`s the user's command) writes `0` to
+   `cgroup.procs` → "move the writing process". From then on everything the container creates
+   inherits the cgroup and cannot leave it. `0` is used because a PID written to `cgroup.procs` is
+   interpreted in the writer's PID namespace, where this process is PID 1.
+   The launcher (`unshare`) and the shim stay **outside**, so `cgroup.procs` lists exactly the
+   container's processes and a group OOM kill cannot take down the supervisor.
 
-**Demo:** `cpu_hog.sh` in `--cpu 0.5` → `top` on host shows ~50 %.
+**Code:** `lib/cgroup.sh` — `cg_init`, `cg_create`, `cg_validate_limits`, `cg_set_limits`,
+`cg_usage`, `cg_freeze`, `cg_kill`, `cg_remove`; `lib/container-init.sh` step 0.
 
-## 6. Memory management & the OOM killer — `memory.max` 📘
+**Demo:**
+```bash
+id=$(sudo minibox run -d --cpu 0.5 --mem 64M --pids 20 alpine sleep 600)
+ls /sys/fs/cgroup/minibox/$id
+cat /sys/fs/cgroup/minibox/$id/{cpu.max,memory.max,pids.max,cgroup.procs}
+sudo minibox exec $id cat /proc/self/cgroup        # 0::/minibox/mb_xxxxxx
+```
 
-- `memory.max` is a hard limit. When the group exceeds it, the kernel first tries reclaim; if it
-  can't free enough, the **OOM killer** kills a process *inside that cgroup* (not elsewhere).
-- `memory.events` `oom_kill` counter increments → how MiniBox detects an OOM kill.
-- We set `memory.swap.max = 0` so the process can't escape the limit into swap.
-- `memory.current` = live usage (includes page cache).
+**Likely questions:** *Why not move the minibox process itself into the cgroup?* — then the
+supervisor's memory would count against the container, and `cgroup.procs` would not be just the
+container. *Why does `/proc/self/cgroup` inside show the full host path?* — there is no cgroup
+namespace (`unshare --cgroup`); a possible extension. *What does v2 fix over v1?* — one tree for
+all controllers, consistent rules, `cgroup.kill`, a proper freezer, PSI (`*.pressure`).
 
-**Demo:** `mem_hog.sh` in `--mem 64M` → killed; status `oom_killed`; event in dashboard.
+## 5. CPU scheduling — `cpu.max` 🛠️
 
-## 7. Protection — `pids.max` and the fork bomb 📘
+**What:** `--cpu 0.5` caps the whole container at half of one CPU.
 
-`pids.max` caps the number of tasks in the group. `fork()`/`clone()` fail with `EAGAIN` once it is
-reached, so a fork bomb (`:(){ :|:& };:`) saturates at N processes inside the container while the
-host keeps running. `pids.events` `max` counts refused forks.
+**How:** `cpu.max = "50000 100000"` → at most 50 000 µs of CPU time per 100 000 µs period,
+summed over all CPUs and all processes of the group. Enforced by the CFS **bandwidth controller**:
+when the quota of the current period is used up, the group's threads are **throttled** (taken off
+the run queue) until the next period starts. `cpu.stat` shows `usage_usec`, `nr_throttled`,
+`throttled_usec`. `--cpu 2` → `200000 100000` = two full cores.
 
-## 8. Process states & signals — stop / pause / resume 📘
+**Code:** `cg_set_limits` (`lib/cgroup.sh`); CPU % in `lc_ps` = Δ`usage_usec` / Δwall-time,
+sampled over 0.25 s.
 
-- `stop`: `SIGTERM` (polite, can be handled) → wait → `SIGKILL` (cannot be caught) or write `1` to
-  `cgroup.kill` (kills every process in the cgroup atomically, kernel ≥ 5.14).
-- `pause`: write `1` to `cgroup.freeze`. All tasks are frozen (cannot be scheduled), like a
-  group-wide SIGSTOP but invisible to the processes and can't be caught/ignored.
-- Process states seen in `/proc/<pid>/stat`: R running, S sleeping, D uninterruptible, T stopped,
-  Z zombie.
+**Demo:**
+```bash
+id=$(sudo minibox run -d --cpu 0.5 alpine sh /demo/cpu_hog.sh 2)   # 2 busy loops
+sudo minibox ps                                    # CPU% ≈ 50, not 200
+grep -E 'usage_usec|nr_throttled' /sys/fs/cgroup/minibox/$id/cpu.stat   # nr_throttled grows
+```
+Measured (test *"CPU: --cpu 0.5 holds two busy loops..."*): 1012 ms CPU in 2000 ms with 2 workers.
+
+**Likely questions:** *Quota vs weight?* — `cpu.max` is a hard cap even when the CPU is idle;
+`cpu.weight` (default 100) is only a relative share under contention. *Why can a burst exceed
+50 % briefly?* — accounting is per period; within one 100 ms period it can run 50 ms flat out.
+*Why a 100 ms period?* — kernel default; shorter = smoother but more overhead.
+
+## 6. Memory management & the OOM killer — `memory.max` 🛠️
+
+**What:** `--mem 64M` is a hard RAM limit; above it the container is OOM-killed and shows status
+`oom_killed`.
+
+**How:**
+- `memory.max` ← bytes (`parse_size`). When an allocation would push the group above it, the
+  kernel first **reclaims** (drops page cache, swaps); if that fails it invokes the **OOM killer
+  for that cgroup only** — the host and other containers are not touched.
+- `memory.swap.max = 0` — otherwise excess pages go to swap and the hog just gets slow.
+- `memory.oom.group = 1` — the OOM killer kills **every** process in the group, not just the
+  biggest: a container is one unit (a dead worker under a live shell is worse than a clean death).
+- Detection: `_run_finalize` reads `memory.events` → `oom_kill` > 0 ⇒ status `oom_killed`, event
+  `oom_kill`. Exit code 137 = 128 + 9 (SIGKILL).
+
+**Code:** `cg_set_limits`, `cg_oom_count` (`lib/cgroup.sh`); `_run_finalize` (`lib/run.sh`);
+workload `scripts/demo/mem_hog.sh` (stores 4 MiB strings in new shell variables).
+
+**Demo:**
+```bash
+sudo minibox run --mem 64M alpine sh /demo/mem_hog.sh    # ... holding ~52 MiB, then killed
+echo $?                                                  # 137
+sudo minibox ps -a                                       # oom_killed(137)
+cat /sys/fs/cgroup/minibox/<id>/memory.events            # oom_kill 1+, oom_group_kill 1
+```
+
+**Likely questions:** *Why killed at ~52 MiB of data and not 64?* — `memory.current` also counts
+the shell, libraries, page cache and the temporary copy while building a string. *What does the
+OOM killer pick without `oom.group`?* — the process with the highest `oom_score` (mostly RSS,
+adjusted by `oom_score_adj`). *What is `memory.high`?* — a soft limit: throttles and reclaims
+instead of killing.
+
+## 7. Protection — `pids.max` and the fork bomb 🛠️
+
+**What:** `--pids N` caps the number of tasks (processes + threads) in the container.
+
+**How:** the `pids` controller makes `fork()`/`clone()` fail with **EAGAIN** once the group has
+`pids.max` tasks. A fork bomb saturates at N inside the container while the host is unaffected
+(no exhaustion of the global PID table / `kernel.pid_max`). `pids.events` `max` counts refusals.
+
+**Code:** `cg_set_limits`; workload `scripts/demo/fork_bomb.sh` — starts never-ending `sleep`s;
+uses `( sleep 3600 & )` because in busybox `sh` a failed `cmd &` fork ends the script.
+
+**Demo:**
+```bash
+id=$(sudo minibox run -d --pids 20 alpine sh /demo/fork_bomb.sh)
+sudo minibox ps                         # PIDS 20/20
+sudo minibox logs $id | tail -2         # fork() refused (EAGAIN) after 18 processes
+cat /sys/fs/cgroup/minibox/$id/pids.events     # max N
+uptime                                  # host fine
+sudo minibox rm -f $id                  # cgroup.kill clears all 20 at once
+```
+
+**Likely questions:** *Why 18 sleeps and not 20?* — PID 1 (`sh`) and the subshell doing the
+fork count too. *Why is a fork bomb hard to kill with `kill`?* — new processes appear while you
+kill; `cgroup.kill` kills the whole group atomically in the kernel, so nothing escapes.
+
+## 8. Process states & signals — run -d, stop, pause, resume, exec 🛠️
+
+### Detached containers and the shim
+There is no daemon. `run -d` prepares the container, then starts a **shim**:
+`setsid -f minibox __shim <id>` with stdout/stderr → `logs/<id>.log`, stdin `/dev/null`.
+`setsid` gives it a new session with no controlling terminal, so closing the terminal (SIGHUP) or
+Ctrl-C there can't reach it. The shim launches the container, `wait()`s for it (so it is
+**reaped** — no zombie), and records the exit code and final status. `run -d` returns once the
+state says `running`. Same role as `containerd-shim` in Docker.
+`state.monitor_pid` = the waiting process. If both it and the container die (e.g. `kill -9`),
+`ps` repairs the status to `exited` with unknown exit code (`_lc_refresh`).
+
+### stop — SIGTERM, then SIGKILL
+1. `stop_requested = true` in state (so the final status is `stopped`, not `exited`).
+2. `SIGTERM` to the container's PID 1 — catchable: the program may clean up and exit.
+3. After `-t` seconds (default 10): `cgroup.kill` (+ `SIGKILL` to PID 1).
+   **Special rule for PID 1 of a namespace:** the kernel only delivers signals for which init
+   has installed a handler — so `sh` or `sleep` as PID 1 *ignores* SIGTERM, and stop falls back to
+   SIGKILL (exit 137). SIGKILL/SIGSTOP from an ancestor namespace are always delivered.
+4. When PID 1 dies, the kernel SIGKILLs every other process in its PID namespace.
+A paused container is thawed first — frozen tasks can't run their SIGTERM handler.
+
+### pause / resume — the cgroup freezer
+`cgroup.freeze ← 1`; wait until `cgroup.events` says `frozen 1`. Tasks stay in memory but are
+never scheduled (CPU usage flat at 0). Unlike `SIGSTOP`, the processes cannot see, catch or
+ignore it, and no `SIGCHLD` goes to their parent. `exec` into a paused container is refused
+(the new process would freeze too).
+
+### exec — joining namespaces
+`exec <id> <cmd>`: a small `sh` moves itself into the container's cgroup (`cgroup.procs`), then
+`exec nsenter --target <pid> --pid --mount --uts --ipc --root --wd <cmd>`. `nsenter` calls
+`setns(2)` on `/proc/<pid>/ns/*`, `chroot`s to the container's root (`/proc/<pid>/root`) and
+`chdir`s to its cwd. Joining a PID namespace only applies to *children*, so nsenter forks once
+more; the command gets a new PID inside (not 1) and sees only the container's processes. The
+environment is reset with `env -i` like in `run`.
+
+### Process states
+`/proc/<pid>/stat` field 3: R running, S sleeping, D uninterruptible, T stopped (SIGSTOP),
+Z zombie (exited, not yet reaped by `wait()`). A frozen task shows as S/D — the freezer is not T.
+
+**Code:** `lib/run.sh` — `_run_detach`, `run_shim`, `_run_launch`, `_run_finalize`;
+`lib/lifecycle.sh` — `lc_ps`, `_lc_refresh`, `lc_exec`, `lc_stop`/`_lc_stop_one`, `lc_pause`,
+`lc_resume`, `lc_logs`, `lc_rm`.
+
+**Demo:**
+```bash
+id=$(sudo minibox run -d alpine sh /demo/cpu_hog.sh)
+sudo minibox ps
+sudo minibox pause $id; sudo minibox ps; grep frozen /sys/fs/cgroup/minibox/$id/cgroup.events
+sudo minibox resume $id
+sudo minibox exec $id sh -c 'hostname; ps'     # same namespaces, PID != 1
+time sudo minibox stop -t 2 $id                # sh ignores SIGTERM as PID 1 → SIGKILL after 2 s
+sudo minibox ps -a                             # stopped(137)
+sudo minibox rm $id; ls /sys/fs/cgroup/minibox; findmnt | grep minibox   # nothing left
+```
+
+**Likely questions:** *Why does `docker stop` take 10 s for some containers?* — exactly the PID 1
+SIGTERM rule above. *What is a zombie and who reaps the container?* — the shim's `wait`. *Freezer
+vs SIGSTOP?* — see above. *Why not keep a daemon?* — simpler; the shim per container + state files
+under flock give the same guarantees for this scale. *What does `rm` clean?* — overlay
+(unmount + delete `upper/`), cgroup (`rmdir`, only possible when empty), log, state file.
 
 ## 9. Synchronization — `flock` 🛠️
 
@@ -224,9 +364,13 @@ advisory lock (`flock -x` on `/var/lib/minibox/.lock`) — mutual exclusion. Wri
 **Code:** `lib/state.sh` — `state_lock`, `state_unlock`, `state_write`, `state_update`,
 `new_container_id`, `event_append`.
 
+Lifecycle commands use it too: `_run_finalize` checks-and-sets the final status under the lock,
+so when the shim, `stop` and `ps` all try to record the end of a container, exactly one wins.
+
 **Proof (test):** `tests/bats/unit_state.bats` → *"25 concurrent processes incrementing one
 counter lose no updates"* — 25 separate bash processes each do read → +1 → write; the result is
-always 25. Without the lock, updates are lost.
+always 25. Without the lock, updates are lost. `int_lifecycle.bats` → *"10 parallel run -d"*:
+10 distinct IDs, 10 valid state files.
 
 **Likely questions:** *Advisory vs mandatory lock?* — advisory only works if every writer calls
 `flock`; all writers here go through `state_update`. *What if a process dies holding the lock?* —
@@ -265,3 +409,7 @@ _(written in Phase 9 — see `TESTING.md` §Demo for the draft)_
   private devpts instance. Interactive shells still work (we pass the open file descriptor).
 - No image registry; Alpine rootfs imported from a tarball.
 - No seccomp.
+- No cgroup namespace: `/proc/self/cgroup` inside shows the host path `/minibox/<id>`.
+- Demo workloads are bind-mounted read-only at `/demo` in every container (convenience, not a
+  general volume feature).
+- If the shim is killed, the exit code of a container is lost (`ps` shows `exited(?)`).

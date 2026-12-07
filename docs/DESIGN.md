@@ -34,13 +34,13 @@ lib/state.sh                state_lock/unlock, state_write, state_get, state_upd
                             resolve_id, new_container_id, event_append
 lib/image.sh                image_import, image_list, image_rm, image_path
 lib/cgroup.sh               cg_init, cg_create, cg_set_limits, cg_add_pid, cg_usage, cg_freeze, cg_kill, cg_remove
-lib/run.sh                  run_container, overlay_mount/umount (overlay → cgroup → unshare)
+lib/run.sh                  run_container, _run_prepare/_launch/_finalize, run_shim, overlay_mount/umount
 lib/container-init.sh       runs inside the new namespaces: hostname, private /dev, chroot+exec
 lib/lifecycle.sh            lc_ps, lc_exec, lc_stop, lc_pause, lc_resume, lc_logs, lc_rm
 lib/net.sh                  (optional) net_init_bridge, net_setup, net_teardown
 dashboard/minibox_dash/     Textual app: collectors.py (data), widgets/, app.py, app.tcss
 scripts/install.sh          installs deps, symlinks minibox, installs dashboard, enables controllers
-scripts/demo/               cpu_hog.sh, mem_hog.sh, fork_bomb.sh
+scripts/demo/               cpu_hog.sh, mem_hog.sh, fork_bomb.sh (mounted read-only at /demo in containers)
 tests/bats/  tests/py/
 ```
 
@@ -73,7 +73,9 @@ tests/bats/  tests/py/
   "cgroup": "/sys/fs/cgroup/minibox/mb_3f9a1c",
   "rootfs": "/var/lib/minibox/overlays/mb_3f9a1c/merged",
   "detached": true,
-  "net": null                     // or { "ip": "10.88.0.2", "veth": "mbv3f9a1c" }
+  "net": null,                    // or { "ip": "10.88.0.2", "veth": "mbv3f9a1c" }
+  "stop_requested": false,        // set by `stop` → final status "stopped" instead of "exited"
+  "monitor_pid": 48190            // process that waits for the container (foreground run / shim)
 }
 ```
 
@@ -84,8 +86,8 @@ tests/bats/  tests/py/
 ```
 
 Types: `created`, `started`, `stopped`, `paused`, `resumed`, `exited`, `oom_kill`, `removed`.
-The engine writes lifecycle events; `oom_kill` is detected from `memory.events` (by `ps`/the
-dashboard on refresh) and recorded once.
+The engine writes all of them. `oom_kill` replaces `exited` when the container ends with
+`memory.events` `oom_kill` > 0 (recorded once, by `_run_finalize`).
 
 ## 4. IDs and naming
 
@@ -101,16 +103,18 @@ dashboard on refresh) and recorded once.
 2. **Filesystem (overlayfs)**:
    `mount -t overlay overlay -o lowerdir=<image rootfs>,upperdir=<upper>,workdir=<work> <merged>`
    The image is never modified; all writes land in `upper/`.
-3. **cgroup**: `mkdir /sys/fs/cgroup/minibox/<id>`, then write
+3. **cgroup** (`cg_init` enables `+cpu +memory +pids` in root and `minibox/` subtree_control):
+   `mkdir /sys/fs/cgroup/minibox/<id>`, then write
    - `cpu.max` ← `"$((cpu*100000)) 100000"` (quota/period in µs; `0.5` → `50000 100000`)
    - `memory.max` ← bytes; `memory.swap.max` ← `0` (so the OOM killer actually fires)
-   - `pids.max` ← N
-4. **State**: write `containers/<id>.json` with `status: created` (under lock).
-5. **Launch** (as a background job with `<&0` so it keeps the terminal; Phase 3 adds: the
-   launcher first moves *itself* into the cgroup so every descendant inherits the limits):
+   - `pids.max` ← N; `memory.oom.group` ← `1` (OOM kills the whole container)
+   Every container gets a cgroup, with or without limits (usage, freeze, kill need it).
+4. **State**: `containers/<id>.json` with `status: created` is written under the lock *first*
+   (step 1, reserving the ID); steps 2–3 run in `_run_prepare` with an `ERR`/`EXIT` rollback trap.
+5. **Launch** (`_run_launch`; a background job with `<&0` so it keeps the terminal):
    ```
    unshare --pid --fork --mount --uts --ipc [--net] --mount-proc=<merged>/proc --kill-child \
-       bash lib/container-init.sh <id> <merged> <cmd...>
+       bash lib/container-init.sh <id> <merged> <cgroup dir> <cmd...>
    ```
    - `--fork` is required: the *child* of unshare becomes PID 1 in the new PID namespace.
    - `--mount` makes a private mount namespace (propagation private), so the container's `/proc`
@@ -118,33 +122,40 @@ dashboard on refresh) and recorded once.
    - `--kill-child`: if unshare dies, the kernel SIGKILLs the container.
 
    `lib/container-init.sh` (already PID 1, still seeing the host filesystem) then:
+   - writes `0` to `<cgroup>/cgroup.procs` — joins the cgroup **before any user code runs**, so all
+     descendants inherit it; unshare and minibox stay outside the cgroup,
    - writes the ID to `/proc/sys/kernel/hostname` (per-UTS-namespace; the `hostname` tool rejects `_`),
    - mounts a tmpfs `/dev` with bind-mounted `null zero full random urandom tty`, a new `devpts`
      instance, `/dev/shm`, and `fd/stdin/stdout/stderr` symlinks,
+   - bind-mounts `scripts/demo` read-only at `/demo` (demo workloads),
    - `exec env -i PATH=... HOME=/root TERM=... chroot <merged> <cmd...>` — clean environment,
      PID stays 1.
 6. **Record PID**: host PID of container PID 1 = the child of the `unshare` process
    (`/proc/<unshare_pid>/task/<unshare_pid>/children`). Update state → `running`, `started` event.
 7. **Foreground**: minibox installs a no-op `INT` handler and waits. Ctrl-C therefore reaches the
    container, not minibox (a handler, not "ignore", because ignored signals are inherited across
-   exec). Exit code of unshare = exit code of the command (127 if not found). State → `exited`
-   (Phase 3: `oom_killed` if `memory.events` `oom_kill` increased).
-   **Detached (`-d`, Phase 4)**: `setsid`, output to `logs/<id>.log`, return the ID.
-8. **Rollback**: an `ERR` trap during setup unmounts, deletes the overlay dir and the state file.
-
-After a foreground container exits: unmount `merged`, keep `upper/` (so `rm` is explicit and the
-container's changes can still be inspected).
+   exec). Exit code of unshare = exit code of the command (127 if not found; 128+N if killed by
+   signal N).
+   **Detached (`-d`)**: `setsid -f minibox __shim <id> </dev/null >>logs/<id>.log 2>&1` — the
+   shim runs `_run_launch` in its own session and waits instead; `run -d` polls the state until
+   it leaves `created`, then prints the ID.
+8. **Finalize** (`_run_finalize`, idempotent, under the lock): unmount `merged`, then status ←
+   `oom_killed` if `memory.events` `oom_kill` > 0, else `stopped` if `stop_requested`, else
+   `exited`; `pid` ← null, `exit_code`, `finished_at`. Keep `upper/` and the (empty) cgroup until
+   `rm` (the changes can be inspected; the OOM counters stay readable).
+9. **Rollback**: an `ERR`/`EXIT` trap during prepare unmounts, deletes the overlay dir, removes
+   the cgroup and the state file.
 
 ## 6. Lifecycle commands
 
 | Command | Mechanism |
 |---|---|
-| `ps [-a]` | list state files; refresh status by checking `/proc/<pid>` + `memory.events` |
-| `exec <id> <cmd>` | `nsenter --target <pid> --pid --mount --uts --ipc [--net] --root --wd chroot-less` then join cgroup |
-| `stop <id> [-t secs]` | `SIGTERM` to PID 1, wait, then `cgroup.kill` (kernel ≥ 5.14) / `SIGKILL` |
+| `ps [-a]` | list state files; if container PID *and* `monitor_pid` are dead, finalize (exit code unknown); CPU % from two `cpu.stat` samples 0.25 s apart; MEM/PIDS from `memory.current`/`pids.current` vs max |
+| `exec <id> <cmd>` | `env -i ... sh -c 'echo $$ > cgroup.procs; exec nsenter --target <pid> --pid --mount --uts --ipc [--net] --root --wd -- <cmd>'` (join cgroup first); refused unless `running` |
+| `stop [-t secs] <id...>` | `stop_requested=true`; thaw if paused; `SIGTERM` to PID 1; after `secs` (default 10) `cgroup.kill` + `SIGKILL`; wait for the shim to finalize (or finalize itself) |
 | `pause` / `resume` | write `1`/`0` to `cgroup.freeze`; wait for `cgroup.events` `frozen` |
-| `logs [-f] <id>` | `cat`/`tail -f` of `logs/<id>.log` |
-| `rm [-f] <id>` | must be stopped (or `-f` → stop first); umount, `rmdir` cgroup, delete overlay + state |
+| `logs [-f] <id>` | `cat` / `tail -f --pid=<container pid>` of `logs/<id>.log` (detached only) |
+| `rm [-f] <id...>` | must be stopped (or `-f` → stop with timeout 0); umount, delete overlay, `rmdir` cgroup, delete log + state |
 
 ## 7. Concurrency (synchronization)
 

@@ -5,26 +5,9 @@
 bats_require_minimum_version 1.5.0
 load helpers
 
-setup_file() {
-    [[ $EUID -eq 0 ]] || return 0
-    tarball="$(alpine_tarball)" || return 0
-    [[ -n "$tarball" ]] || return 0
-    export MINIBOX_ROOT="$BATS_FILE_TMPDIR/root"
-    bash "$MB" image import alpine "$tarball" >/dev/null 2>&1
-}
-
-teardown_file() {
-    # Safety net: nothing should be mounted, but never leave mounts behind in /tmp.
-    findmnt -rn -o TARGET | grep -F "$BATS_FILE_TMPDIR" | sort -r | xargs -r umount -l || true
-}
-
-setup() {
-    require_root_or_skip
-    [[ -n "$(alpine_tarball)" ]] || skip "no Alpine tarball (run scripts/fetch-alpine.sh)"
-    export MINIBOX_ROOT="$BATS_FILE_TMPDIR/root"
-}
-
-last_id() { jq -rs 'sort_by(.created_at) | last | .id' "$MINIBOX_ROOT"/containers/*.json; }
+setup_file()    { import_alpine_once; }
+teardown_file() { remove_all_containers; }
+setup()         { require_container_env; }
 
 @test "PID namespace: the command is PID 1" {
     run bash "$MB" run alpine sh -c 'echo $$'
@@ -102,11 +85,17 @@ last_id() { jq -rs 'sort_by(.created_at) | last | .id' "$MINIBOX_ROOT"/container
     [[ "$output" != *"$MINIBOX_ROOT/overlays/$id"* ]]
 }
 
+@test "arguments are passed through unchanged (including ones that look like options)" {
+    run bash "$MB" run alpine sh -c 'echo "$1|$2"' x -c "a b"
+    [ "$status" -eq 0 ]
+    [ "$output" = "-c|a b" ]
+}
+
 @test "unknown image and later-phase options fail cleanly" {
     run bash "$MB" run nosuchimage true
     [ "$status" -eq 1 ]; [[ "$output" == *"no such image"* ]]
-    run bash "$MB" run --mem 64M alpine true
-    [ "$status" -eq 1 ]; [[ "$output" == *"Phase 3"* ]]
+    run bash "$MB" run --net alpine true
+    [ "$status" -eq 1 ]; [[ "$output" == *"Phase 7"* ]]
     run bash "$MB" run --bogus alpine true
     [ "$status" -eq 1 ]
 }

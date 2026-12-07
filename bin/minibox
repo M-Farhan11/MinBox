@@ -38,11 +38,11 @@ Containers:
                                         Run a command in a new container
   ps [-a]                               List containers (-a: include stopped)
   exec <id> <cmd...>                    Run a command inside a running container
-  stop [-t SECS] <id>                   Stop a container (SIGTERM, then kill)
+  stop [-t SECS] <id...>                Stop containers (SIGTERM, then SIGKILL)
   pause <id>                            Freeze all processes (cgroup.freeze)
   resume <id>                           Unfreeze a paused container
   logs [-f] <id>                        Show output of a detached container
-  rm [-f] <id>                          Remove a stopped container (-f: stop first)
+  rm [-f] <id...>                       Remove stopped containers (-f: stop first)
 
 Other:
   help                                  Show this help
@@ -69,6 +69,7 @@ main() {
             ;;
         images)         image_list "$@" ;;
         run)            run_container "$@" ;;
+        __shim)         run_shim "$@" ;;      # internal: supervisor of a detached container
         ps)             lc_ps "$@" ;;
         exec)           lc_exec "$@" ;;
         stop)           lc_stop "$@" ;;
