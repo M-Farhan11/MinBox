@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.sh text eol=lf
+*.bats text eol=lf
+bin/minibox text eol=lf
+*.py text eol=lf
+*.docx binary
+*.png binary
+*.tar.gz binary

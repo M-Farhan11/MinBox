@@ -1,0 +1,6 @@
+/* All dashboard styling lives here so the UI can be redesigned without touching logic. */
+
+#placeholder {
+    content-align: center middle;
+    height: 1fr;
+}

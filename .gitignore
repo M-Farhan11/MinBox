@@ -1,0 +1,28 @@
+# Base images / rootfs tarballs (fetched by scripts/fetch-alpine.sh)
+images/*
+!images/.gitkeep
+*.tar.gz
+*.tar.xz
+
+# Local engine state if MINIBOX_ROOT points inside the repo
+.minibox/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+~$*.docx
+
+# Claude local settings
+.claude/settings.local.json

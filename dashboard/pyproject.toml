@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "minibox-dash"
+version = "0.1.0.dev0"
+description = "Live terminal dashboard for the MiniBox container engine"
+requires-python = ">=3.10"
+dependencies = ["textual>=0.80,<2"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+minibox-dash = "minibox_dash.app:main"
+
+[tool.setuptools.packages.find]
+include = ["minibox_dash*"]
+
+[tool.setuptools.package-data]
+minibox_dash = ["*.tcss"]
+
+[tool.pytest.ini_options]
+testpaths = ["../tests/py"]
