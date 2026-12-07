@@ -26,3 +26,7 @@ Thumbs.db
 
 # Claude local settings
 .claude/settings.local.json
+
+# Impeccable design tooling: keep decisions (config, surfaces, mocks), drop caches/captures
+.impeccable/hook.cache.json
+.impeccable/review/

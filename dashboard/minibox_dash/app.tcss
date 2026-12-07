@@ -1,6 +1,118 @@
-/* All dashboard styling lives here so the UI can be redesigned without touching logic. */
+/* MiniBox dashboard: Panel Schedule.
+ * All styling lives here (layout + colours); widgets carry no colours of their own.
+ * Theme variables ($primary, $rating, $wire-mem, ...) are defined in theme.py.
+ * Fields are flat tinted areas on the enamel ground: no box-drawing borders.
+ */
 
-#placeholder {
-    content-align: center middle;
-    height: 1fr;
+Screen {
+    background: $background;
+    color: $foreground;
 }
+
+/* ---------------------------------------------------------------- copper rail */
+
+#rail {
+    height: 1;
+    background: $primary;
+    color: $on-copper;
+    padding: 0 2;
+}
+#rail-name { width: auto; text-style: bold; margin-right: 4; }
+#rail-status { width: auto; }
+#rail-trips { width: auto; background: $error; color: #FFFFFF; text-style: bold; padding: 0 1; margin-left: 2; }
+#rail-host { width: 1fr; text-align: right; text-wrap: nowrap; text-overflow: ellipsis; padding-left: 2; }
+
+/* ---------------------------------------------------------------- layout */
+
+/* Lower row is sized to the isolation table (2 heads + 7 rows); the upper row takes the rest. */
+#upper { height: 1fr; min-height: 16; margin: 1 2 0 2; }
+#lower { height: 14; margin: 1 2 1 2; }
+
+.field {
+    background: $surface;
+    padding: 1 2;
+    overflow-y: auto;
+}
+#schedule, #isolation { width: 1fr; margin-right: 2; }
+#circuit, #events { width: 1fr; }
+
+/* ---------------------------------------------------------------- captions */
+
+Caption { height: 1; margin-bottom: 1; }
+Caption .caption-label { width: 1fr; color: $dim; text-style: bold; }
+Caption .caption-label { text-wrap: nowrap; text-overflow: ellipsis; }
+Caption .caption-src { width: auto; max-width: 70%; text-align: right; color: $dim; padding-left: 2;
+                       text-wrap: nowrap; text-overflow: ellipsis; }
+
+Caption.sub { margin: 0; }
+#instruments { height: 1fr; }
+Caption.sub .caption-label { text-style: none; color: $foreground; }
+
+/* ---------------------------------------------------------------- schedule */
+
+ScheduleTable {
+    height: auto;
+    max-height: 1fr;
+    background: $surface;
+    scrollbar-size-vertical: 1;
+}
+ScheduleTable > .datatable--header { background: $surface; color: $dim; text-style: none; }
+ScheduleTable > .datatable--cursor { background: $secondary; color: #FFFFFF; }
+ScheduleTable > .datatable--hover { background: $panel; }
+ScheduleTable > .datatable--odd-row, ScheduleTable > .datatable--even-row { background: $surface; }
+ScheduleTable > .schedule--rating { color: $rating; }
+ScheduleTable > .schedule--live { color: $success; }
+ScheduleTable > .schedule--paused { background: $warning; color: $foreground; text-style: bold; }
+ScheduleTable > .schedule--load { color: $foreground; text-style: bold; }
+ScheduleTable > .schedule--trip { background: $error; color: #FFFFFF; text-style: bold; }
+ScheduleTable > .schedule--dim { color: $dim; }
+
+#schedule-empty { color: $dim; margin-top: 1; }
+
+/* ---------------------------------------------------------------- selected circuit */
+
+/* The block figures are tall enough to separate from the title, so the gap goes under them. */
+#circuit-caption { margin-bottom: 0; }
+#readings { height: 4; margin-bottom: 1; }
+Reading { width: 1fr; height: 4; }
+Reading .reading-figure { color: $foreground; text-style: bold; width: auto; }
+Reading .reading-unit { color: $dim; }
+
+/* The trace takes whatever height is left: 3 rows on a laptop, more on a big screen. */
+#cpu-trace { height: 1fr; min-height: 3; max-height: 10; background: $panel; }
+TraceGraph > .trace--bar { color: $rating; }
+TraceGraph > .trace--rating { color: $primary; }
+
+LimitBar > .limitbar--track { background: $panel; }
+#mem-bar > .limitbar--fill { background: $wire-mem; }
+#pids-bar > .limitbar--fill { background: $wire-pids; }
+#pids-bar.-tripped > .limitbar--fill { background: $error; }
+CircuitPanel > .circuit--rating { color: $rating; }
+
+#circuit-note { color: $dim; height: auto; }
+#circuit { overflow-y: hidden; }
+
+/* ---------------------------------------------------------------- isolation */
+
+IsolationPanel > .iso--head { color: $dim; }
+IsolationPanel > .iso--key { background: $primary; color: $on-copper; }
+IsolationPanel > .iso--host { color: $foreground; }
+IsolationPanel > .iso--own { color: $secondary; text-style: bold; }
+IsolationPanel > .iso--shared { color: $dim; }
+#iso-body { color: $dim; }
+
+/* ---------------------------------------------------------------- events */
+
+#events { overflow-y: hidden; }
+#events-body {
+    text-wrap: nowrap; text-overflow: ellipsis;
+    height: 1fr; overflow-y: auto;
+    scrollbar-size-vertical: 1; scrollbar-color: $wire-pids; scrollbar-background: $panel;
+}
+EventsPanel > .events--time { color: $dim; }
+EventsPanel > .events--trip { background: $trip-wash; color: $trip-ink; text-style: bold; }
+EventsPanel > .events--empty { color: $dim; }
+
+/* ---------------------------------------------------------------- footer (key bar) */
+
+Footer { background: $footer-background; }
