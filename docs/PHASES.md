@@ -6,8 +6,8 @@ Status legend: ⬜ not started · 🟨 in progress · ✅ done
 | # | Phase | Status | Week |
 |---|---|---|---|
 | 0 | Project bootstrap | ✅ | 1 |
-| 1 | Foundations: CLI, images, state | ⬜ | 1 |
-| 2 | Isolation: overlayfs + namespaces + chroot | ⬜ | 1 |
+| 1 | Foundations: CLI, images, state | ✅ | 1 |
+| 2 | Isolation: overlayfs + namespaces + chroot | ✅ | 1 |
 | 3 | Resource limits: cgroups v2 | ⬜ | 1 |
 | 4 | Lifecycle commands | ⬜ | 2 |
 | 5 | Dashboard core | ⬜ | 2 |
@@ -24,35 +24,37 @@ Status legend: ⬜ not started · 🟨 in progress · ✅ done
 - [x] Git repo, `.gitignore`, `.gitattributes` (LF for scripts), `.editorconfig`
 - [x] Docs: README, CLAUDE, DESIGN, PHASES, ROADMAP, REVIEW, SETUP, TESTING
 - [x] Skeleton: `bin/minibox`, `lib/*.sh` stubs, `dashboard/` package, `scripts/`, `tests/`
-- [ ] Push to GitHub remote (needs remote URL)
+- [x] Pushed to GitHub (`origin` = github.com/M-Farhan11/MinBox)
 - [x] WSL2 Ubuntu: cgroup v2 confirmed (cpu, memory, pids controllers present)
-- [ ] Ubuntu VM for final testing / demo; install shellcheck + bats in WSL
+- [x] WSL2: jq, bats, shellcheck installed
+- [ ] Ubuntu VM for final testing / demo
 
 **Exit:** `bin/minibox --help` runs on Linux and lists commands.
 
-## Phase 1 — Foundations
+## Phase 1 — Foundations ✅
 
-- [ ] `common.sh`: `log_info/warn`, `die`, `require_root`, `require_cgroup_v2`, `gen_id`, `parse_size` (`128M` → bytes), `resolve_id` (prefix match)
-- [ ] CLI dispatch + per-command `--help`, exit codes
-- [ ] `state.sh`: `state_lock/unlock` (flock), `state_write` (atomic temp+mv), `state_get`, `state_set_field`, `state_list`, `event_append`
-- [ ] `image.sh`: `image import <name> <tarball>` (extract to `images/<name>/rootfs`), `images` (name, size, date)
-- [ ] `scripts/fetch-alpine.sh` downloads Alpine minirootfs
-- [ ] `scripts/install.sh`: apt deps, symlink to `/usr/local/bin/minibox`, create `/var/lib/minibox`, enable cgroup controllers
-- [ ] bats tests: size parsing, ID gen, state write/read, lock contention
-- [ ] REVIEW.md: images, state & flock sections
+- [x] `common.sh`: `log_info/warn`, `die`, `require_root`, `require_cgroup_v2`, `gen_id`, `parse_size` (`128M` → bytes), `human_size`, `now_iso` (ms precision)
+- [x] CLI dispatch, exit codes, `run --help`
+- [x] `state.sh`: `state_lock/unlock` (flock, re-entrant), `state_write` (atomic temp+mv), `state_get`, `state_update`, `state_list`, `resolve_id` (prefix match), `new_container_id`, `event_append`
+- [x] `image.sh`: `image import <name> <tarball>` (temp dir + rename), `images`, `image rm` (refuses if in use)
+- [x] `scripts/fetch-alpine.sh` downloads latest Alpine minirootfs + verifies sha256
+- [x] `scripts/install.sh`: apt deps, kernel feature checks, symlink to `/usr/local/bin/minibox`, create `/var/lib/minibox` (cgroup controllers enabled by `cg_init` in Phase 3)
+- [x] bats: `unit_common.bats`, `unit_state.bats` (incl. 25-process flock race test), `int_image.bats`
+- [x] REVIEW.md: images, state & flock sections
 
-**Exit:** `sudo minibox image import alpine alpine.tar.gz && sudo minibox images` works.
+**Exit:** ✅ `sudo minibox image import alpine images/alpine-minirootfs-3.25.0-x86_64.tar.gz && sudo minibox images` works (WSL2, 2026-12-07).
 
-## Phase 2 — Isolation
+## Phase 2 — Isolation ✅
 
-- [ ] overlay mount/unmount helpers (lower=image, upper/work/merged per container)
-- [ ] `run` foreground: `unshare --pid --fork --mount --uts --ipc --mount-proc` + hostname + `chroot`
-- [ ] Capture host PID of container PID 1; write state `running` → `exited` with exit code
-- [ ] Rollback trap on failure
-- [ ] Demo: `ps` inside shows PID 1; `hostname` differs; file written inside doesn't touch image; `ipcs` isolated
-- [ ] REVIEW.md: namespaces, overlayfs, chroot, process creation
+- [x] overlay mount/unmount helpers (lower=image, upper/work/merged per container)
+- [x] `run` foreground: `unshare --pid --fork --mount --uts --ipc --mount-proc --kill-child` → `lib/container-init.sh` (hostname, private `/dev`) → `chroot` → exec
+- [x] Capture host PID of container PID 1 (`/proc/<unshare>/task/*/children`); state `created → running → exited` with exit code
+- [x] Rollback trap on setup failure; Ctrl-C passes to the container, not to minibox
+- [x] Verified: PID 1, private /proc, hostname = ID, ns inodes differ (pid/mnt/uts/ipc), CoW + whiteouts, exit codes (incl. 127), no leaked mounts, interactive shell over a pty
+- [x] bats: `int_run.bats` (11 tests)
+- [x] REVIEW.md: namespaces, overlayfs, chroot, process creation
 
-**Exit:** `sudo minibox run alpine /bin/sh` gives an isolated shell where `ps` shows only its processes.
+**Exit:** ✅ `sudo minibox run alpine /bin/sh` gives an isolated shell where `ps` shows only its processes.
 
 ## Phase 3 — Resource limits
 

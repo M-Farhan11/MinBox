@@ -33,6 +33,9 @@ Record any deviation from the proposal here (date — decision — reason).
 
 - 2026-12-07 — Added `jq` as a dependency — safe JSON handling in Bash; hand-built JSON is error-prone.
 - 2026-12-07 — `memory.swap.max=0` set per container — otherwise memory spills into swap and the OOM demo is unreliable.
+- 2026-12-07 — Added `image rm` (not in proposal) — needed to re-import images cleanly; trivial.
+- 2026-12-07 — Container gets a private minimal `/dev` (tmpfs + safe nodes + new devpts) — Alpine rootfs ships an empty `/dev`; binding the host's `/dev` would expose host disks.
+- 2026-12-07 — Hostname set via `/proc/sys/kernel/hostname` — the `hostname` tool rejects `_` in IDs like `mb_3f9a1c`.
 
 ## Risks
 

@@ -29,11 +29,13 @@ process that reads/writes state on disk.
 
 ```
 bin/minibox                 CLI entry: arg parsing + dispatch
-lib/common.sh               log/die/require_root, constants, ID generation, size parsing
-lib/state.sh                state_lock, state_write, state_get, state_list, state_set_field
-lib/image.sh                image_import, image_list, image_path
+lib/common.sh               log/die/require_root, constants, gen_id, parse_size, human_size, now_iso
+lib/state.sh                state_lock/unlock, state_write, state_get, state_update, state_list,
+                            resolve_id, new_container_id, event_append
+lib/image.sh                image_import, image_list, image_rm, image_path
 lib/cgroup.sh               cg_init, cg_create, cg_set_limits, cg_add_pid, cg_usage, cg_freeze, cg_kill, cg_remove
-lib/run.sh                  run_container (overlay → cgroup → unshare → chroot)
+lib/run.sh                  run_container, overlay_mount/umount (overlay → cgroup → unshare)
+lib/container-init.sh       runs inside the new namespaces: hostname, private /dev, chroot+exec
 lib/lifecycle.sh            lc_ps, lc_exec, lc_stop, lc_pause, lc_resume, lc_logs, lc_rm
 lib/net.sh                  (optional) net_init_bridge, net_setup, net_teardown
 dashboard/minibox_dash/     Textual app: collectors.py (data), widgets/, app.py, app.tcss
@@ -47,6 +49,7 @@ tests/bats/  tests/py/
 ```
 /var/lib/minibox/
 ├── images/<name>/rootfs/          extracted base image (overlay lowerdir, read-only use)
+├── images/<name>/meta.json        {name, source, imported_at, size_bytes}
 ├── containers/<id>.json           one state file per container
 ├── overlays/<id>/{upper,work,merged}
 ├── logs/<id>.log                  stdout+stderr of detached containers
@@ -63,7 +66,7 @@ tests/bats/  tests/py/
   "command": ["/bin/sh"],
   "status": "running",            // created | running | paused | stopped | oom_killed | exited
   "pid": 48213,                   // host PID of container's PID 1
-  "created_at": "2026-12-07T21:39:55Z",
+  "created_at": "2026-12-07T21:39:55.123Z",  // ms precision keeps ordering stable
   "finished_at": null,
   "exit_code": null,
   "limits": { "cpu": "0.5", "mem": "128M", "pids": 50 },
@@ -103,21 +106,34 @@ dashboard on refresh) and recorded once.
    - `memory.max` ← bytes; `memory.swap.max` ← `0` (so the OOM killer actually fires)
    - `pids.max` ← N
 4. **State**: write `containers/<id>.json` with `status: created` (under lock).
-5. **Launch**: a wrapper subshell first moves *itself* into the cgroup
-   (`echo $BASHPID > cgroup.procs`) so every descendant inherits the limits, then `exec`s:
+5. **Launch** (as a background job with `<&0` so it keeps the terminal; Phase 3 adds: the
+   launcher first moves *itself* into the cgroup so every descendant inherits the limits):
    ```
-   unshare --pid --fork --mount --uts --ipc [--net] --mount-proc=<merged>/proc \
-       /bin/bash -c 'hostname "$ID"; exec chroot "$MERGED" "$@"' _ <cmd...>
+   unshare --pid --fork --mount --uts --ipc [--net] --mount-proc=<merged>/proc --kill-child \
+       bash lib/container-init.sh <id> <merged> <cmd...>
    ```
    - `--fork` is required: the *child* of unshare becomes PID 1 in the new PID namespace.
-   - `--mount` makes a private mount namespace, so the container's `/proc` mount is invisible to the host.
-   - `hostname` runs inside the new UTS namespace before `chroot`, so it only changes the container's name.
-6. **Record PID**: host PID of container PID 1 = the child of the `unshare` process
-   (`/proc/<unshare_pid>/task/*/children`). Update state → `running`, append `started` event.
-7. **Foreground**: wait, then record exit code → `exited` (or `oom_kill` if `memory.events`
-   `oom_kill` increased). **Detached (`-d`)**: `setsid`, output to `logs/<id>.log`, return the ID.
+   - `--mount` makes a private mount namespace (propagation private), so the container's `/proc`
+     and `/dev` mounts are invisible to the host and vanish when the namespace dies.
+   - `--kill-child`: if unshare dies, the kernel SIGKILLs the container.
 
-Cleanup on exit of a foreground container: unmount `merged`, keep `upper/` (so `rm` is explicit).
+   `lib/container-init.sh` (already PID 1, still seeing the host filesystem) then:
+   - writes the ID to `/proc/sys/kernel/hostname` (per-UTS-namespace; the `hostname` tool rejects `_`),
+   - mounts a tmpfs `/dev` with bind-mounted `null zero full random urandom tty`, a new `devpts`
+     instance, `/dev/shm`, and `fd/stdin/stdout/stderr` symlinks,
+   - `exec env -i PATH=... HOME=/root TERM=... chroot <merged> <cmd...>` — clean environment,
+     PID stays 1.
+6. **Record PID**: host PID of container PID 1 = the child of the `unshare` process
+   (`/proc/<unshare_pid>/task/<unshare_pid>/children`). Update state → `running`, `started` event.
+7. **Foreground**: minibox installs a no-op `INT` handler and waits. Ctrl-C therefore reaches the
+   container, not minibox (a handler, not "ignore", because ignored signals are inherited across
+   exec). Exit code of unshare = exit code of the command (127 if not found). State → `exited`
+   (Phase 3: `oom_killed` if `memory.events` `oom_kill` increased).
+   **Detached (`-d`, Phase 4)**: `setsid`, output to `logs/<id>.log`, return the ID.
+8. **Rollback**: an `ERR` trap during setup unmounts, deletes the overlay dir and the state file.
+
+After a foreground container exits: unmount `merged`, keep `upper/` (so `rm` is explicit and the
+container's changes can still be inspected).
 
 ## 6. Lifecycle commands
 

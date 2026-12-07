@@ -11,11 +11,30 @@
 | Demo scenarios | manual / script | below | root, in VM |
 
 ```bash
-shellcheck bin/minibox lib/*.sh scripts/*.sh
-bats tests/bats/unit_*.bats
-sudo bats tests/bats/int_*.bats
+shellcheck -x bin/minibox lib/*.sh scripts/*.sh     # uses .shellcheckrc
+scripts/fetch-alpine.sh                             # once: integration tests need the tarball
+sudo bats tests/bats                                # all suites; int_* skip if not root
 cd dashboard && pytest ../tests/py
 ```
+
+From the Windows host via WSL:
+
+```powershell
+wsl -d Ubuntu -u root --cd "/mnt/d/University/5th Semester/Operating System/Final Project" -- bats tests/bats
+```
+
+Every test uses its own `MINIBOX_ROOT` under the bats temp dir — tests never touch `/var/lib/minibox`.
+
+### Current suites
+
+| File | Tests | Covers |
+|---|---|---|
+| `unit_common.bats` | 6 | parse_size, human_size, gen_id, die, CLI help/version/unknown |
+| `unit_state.bats` | 9 | state round trip, atomic write, update, list order, resolve_id, **25-process flock race**, re-entrant lock, events |
+| `int_image.bats` | 2 | import/list/rm, rejects duplicates / bad names / non-rootfs |
+| `int_run.bats` | 11 | PID 1, private /proc, hostname, ns inodes differ, exit codes, 127, CoW + whiteout, clean image per container, /dev, events, no leaked mounts |
+
+Last run: 28/28 passing (WSL2 Ubuntu 26.04, kernel 6.18, 2026-12-07).
 
 ## Integration checklist (per command)
 

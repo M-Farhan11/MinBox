@@ -18,10 +18,11 @@ must be noted in `docs/ROADMAP.md` under "Scope decisions".
 |---|---|
 | `bin/minibox` | CLI entry point. Parses the command, sources `lib/*.sh`, dispatches. |
 | `lib/common.sh` | Shared helpers: logging, `die`, `require_root`, paths, ID generation. |
-| `lib/image.sh` | `image import`, `images` |
+| `lib/image.sh` | `image import`, `images`, `image rm` |
 | `lib/state.sh` | Container state JSON, guarded by `flock` |
 | `lib/cgroup.sh` | cgroup v2 create/limit/usage/freeze/kill |
-| `lib/run.sh` | overlayfs + `unshare` + `chroot` — starting containers |
+| `lib/run.sh` | overlayfs + `unshare` — starting containers |
+| `lib/container-init.sh` | Runs inside the new namespaces: hostname, private `/dev`, `chroot` + exec |
 | `lib/lifecycle.sh` | `ps`, `exec`, `stop`, `pause`, `resume`, `logs`, `rm` |
 | `lib/net.sh` | Optional: bridge + veth + network namespace |
 | `dashboard/` | Python package `minibox_dash` (Textual TUI). **Read-only** on the kernel. |
@@ -57,6 +58,8 @@ A feature is not "done" until its `REVIEW.md` entry and `PHASES.md` checkbox are
   without running it there.
 - **Line endings:** shell scripts must be LF. `.gitattributes` enforces this — do not override it.
   A CRLF in a `.sh` file produces `$'\r': command not found`.
+- Testing from this Windows host: `wsl -d Ubuntu -u root --cd "/mnt/d/University/5th Semester/Operating System/Final Project" -- bats tests/bats`
+  (WSL root needs no password). Alpine tarball: `scripts/fetch-alpine.sh` → `images/` (gitignored).
 - The engine needs **root** (`sudo minibox ...`). The dashboard also runs with sudo to read other
   processes' `/proc/<pid>/ns/*`.
 
