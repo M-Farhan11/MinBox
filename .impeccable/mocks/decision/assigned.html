@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Panel Schedule — MiniBox</title>
+<style>
+/* Terminal sketch: one monospace face, character-cell rhythm (1ch x 20px). Synthetic sample values. */
+:root{--ground:#E6E3DA;--field:#F8F7F2;--field2:#EFEDE5;--copper:#9A4F20;--brown:#6B3F22;--ink:#1C1C1C;--dim:#59554C;--blue:#2E64A8;--red:#C42F25;--green:#24772F;--amber:#B9791A}
+*{box-sizing:border-box;margin:0}
+html,body{width:1440px;height:900px;overflow:hidden;background:var(--ground);color:var(--ink);font:17px/20px "DejaVu Sans Mono","Cascadia Mono",Consolas,monospace}
+.rail{height:40px;background:var(--copper);color:#FFF6EC;display:flex;align-items:center;padding:0 2ch;gap:3ch}
+.rail b{letter-spacing:.2em}.rail .r{margin-left:auto;opacity:.85}
+.main{display:grid;grid-template-columns:78ch 1fr;gap:2ch;padding:20px 2ch 0;height:560px}
+.f{background:var(--field);padding:20px 2ch}
+.cap{color:var(--dim);text-transform:uppercase;letter-spacing:.12em;margin-bottom:20px;display:flex}
+.cap .src{margin-left:auto;text-transform:none;letter-spacing:0}
+table{border-collapse:collapse;width:100%}
+th{color:var(--dim);font-weight:400;text-align:right;padding:0 1ch 10px}th:nth-child(-n+3){text-align:left}
+td{text-align:right;padding:10px 1ch}td:nth-child(-n+3){text-align:left}
+tr.sel td{background:var(--blue);color:#fff}
+.no{color:var(--dim)}tr.sel .no{color:#E4EDF8}
+.st-run{color:var(--green)}.st-trip{color:#fff;background:var(--red);padding:0 1ch}
+tr.sel .st-run{color:#fff}
+.rating{color:var(--brown)}tr.sel .rating{color:#fff}
+.big{display:flex;gap:4ch;margin-bottom:20px}
+.big div{display:flex;flex-direction:column}
+.big .n{font-size:58px;line-height:60px;font-weight:700;letter-spacing:-.02em}
+.big .u{color:var(--dim)}
+.trace{position:relative;height:100px;background:var(--field2);margin:6px 0 20px}
+.trace svg{position:absolute;inset:0}
+.lim{display:flex;justify-content:space-between;color:var(--dim)}
+.bar{height:20px;background:var(--field2);margin:4px 0 16px;position:relative}
+.bar i{position:absolute;left:0;top:0;bottom:0}
+.lower{display:grid;grid-template-columns:78ch 1fr;gap:2ch;padding:20px 2ch 0;height:240px}
+.iso{display:grid;grid-template-columns:1fr 13ch 1fr;row-gap:10px}
+.iso .k{background:var(--copper);color:#FFF6EC;text-align:center}
+.iso .h{text-align:right;padding-right:2ch}.iso .c{padding-left:2ch;color:var(--blue);font-weight:700}
+.iso .hd{color:var(--dim)}
+.ev div{padding:3px 0}.ev .t{color:var(--dim)}
+.ev .trip{background:#F6DEDA;color:var(--red)}
+.keys{position:absolute;bottom:0;left:0;right:0;height:40px;background:var(--ink);color:#E6E3DA;display:flex;align-items:center;gap:3ch;padding:0 2ch}
+.keys b{background:var(--copper);color:#fff;padding:0 .6ch}
+</style></head><body>
+<div class="rail"><b>MINIBOX</b><span>panel board · 3 circuits · 2 live · 1 tripped</span><span class="r">host DESKTOP-7TAJE95 · cgroup v2 · refresh 1 s</span></div>
+<div class="main">
+ <section class="f">
+  <div class="cap">Circuit schedule<span class="src">/var/lib/minibox/containers</span></div>
+  <table>
+   <tr><th>No</th><th>Container</th><th>State</th><th>CPU</th><th>Rating</th><th>MEM</th><th>Rating</th><th>PIDs</th><th>Rating</th></tr>
+   <tr class="sel"><td class="no">01</td><td>mb_3f9a1c</td><td class="st-run">● running</td><td>50%</td><td class="rating">0.5</td><td>42M</td><td class="rating">128M</td><td>3</td><td class="rating">50</td></tr>
+   <tr><td class="no">02</td><td>mb_7c21e0</td><td class="st-run">● running</td><td>12%</td><td class="rating">1.0</td><td>88M</td><td class="rating">128M</td><td>12</td><td class="rating">50</td></tr>
+   <tr><td class="no">03</td><td>mb_a41d07</td><td><span class="st-trip">▼ OOM TRIP</span></td><td>0%</td><td class="rating">0.5</td><td>64M</td><td class="rating">64M</td><td>0</td><td class="rating">50</td></tr>
+  </table>
+ </section>
+ <section class="f">
+  <div class="cap">01 · mb_3f9a1c · alpine · /bin/sh<span class="src">/sys/fs/cgroup/minibox/mb_3f9a1c</span></div>
+  <div class="big"><div><span class="n">50%</span><span class="u">CPU of 0.5 core</span></div><div><span class="n">42M</span><span class="u">MEM of 128M</span></div><div><span class="n">3</span><span class="u">PIDs of 50</span></div></div>
+  <div class="lim"><span>CPU · last 60 s</span><span>rating 50% · cpu.max 50000 100000</span></div>
+  <div class="trace"><svg width="100%" height="100" viewBox="0 0 600 100" preserveAspectRatio="none"><line x1="0" y1="18" x2="600" y2="18" stroke="#A85A28" stroke-width="2" stroke-dasharray="6 5"/><polyline fill="none" stroke="#6B3F22" stroke-width="3" points="0,96 40,90 80,74 120,52 160,30 200,20 240,21 280,20 320,21 360,20 400,22 440,20 480,21 520,20 560,21 600,20"/></svg></div>
+  <div class="lim"><span>Memory 42M / 128M</span><span>memory.max</span></div>
+  <div class="bar"><i style="width:33%;background:var(--ink)"></i></div>
+  <div class="lim"><span>PIDs 3 / 50</span><span>pids.max</span></div>
+  <div class="bar"><i style="width:6%;background:#8A8C8E"></i></div>
+ </section>
+</div>
+<div class="lower">
+ <section class="f">
+  <div class="cap">Isolation · host vs container<span class="src">/proc/48213/ns/*</span></div>
+  <div class="iso">
+   <span class="h hd">host sees</span><span></span><span class="c hd" style="color:var(--dim);font-weight:400">container sees</span>
+   <span class="h">48213</span><span class="k">PID</span><span class="c">1</span>
+   <span class="h">DESKTOP-7TAJE95</span><span class="k">hostname</span><span class="c">mb_3f9a1c</span>
+   <span class="h">4026531836</span><span class="k">pid ns</span><span class="c">4026532245</span>
+   <span class="h">4026531841</span><span class="k">mnt ns</span><span class="c">4026532243</span>
+  </div>
+ </section>
+ <section class="f ev">
+  <div class="cap">Events<span class="src">events.log</span></div>
+  <div class="trip"><span class="t">21:40:12</span> 03 mb_a41d07 ▼ OOM kill · memory.max 64M reached · [a] acknowledge</div>
+  <div><span class="t">21:39:58</span> 02 mb_7c21e0 started · cpu 1.0 mem 128M pids 50</div>
+  <div><span class="t">21:39:55</span> 01 mb_3f9a1c started · cpu 0.5 mem 128M pids 50</div>
+ </section>
+</div>
+<div class="keys"><span><b>s</b> stop</span><span><b>p</b> pause</span><span><b>r</b> resume</span><span><b>e</b> exec</span><span><b>n</b> new</span><span><b>a</b> acknowledge trip</span><span><b>q</b> quit</span></div>
+</body></html>

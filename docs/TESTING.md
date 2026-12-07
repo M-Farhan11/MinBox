@@ -14,7 +14,7 @@
 shellcheck -x bin/minibox lib/*.sh scripts/*.sh     # uses .shellcheckrc
 scripts/fetch-alpine.sh                             # once: integration tests need the tarball
 sudo bats tests/bats                                # all suites; int_* skip if not root
-cd dashboard && pytest ../tests/py
+cd dashboard && /opt/minibox-dash/venv/bin/python -m pytest   # dashboard tests
 ```
 
 From the Windows host via WSL:
@@ -37,6 +37,19 @@ Every test uses its own `MINIBOX_ROOT` under the bats temp dir — tests never t
 | `int_lifecycle.bats` | 12 | run -d + logs, detached exit code, ps/ps -a, exec (ns + cgroup + exit code), stop via SIGTERM, stop → SIGKILL fallback, pause/resume (no CPU while frozen), stop/rm of paused, logs -f, rm cleanup (state/overlay/log/cgroup/mount), ps repairs dead shim, **10 parallel run -d** |
 
 Container suites remove every container they created in `teardown_file` (`remove_all_containers`).
+
+Dashboard (pytest, `tests/py/`, no root needed, fake trees under `tmp_path`):
+
+| File | Tests | Covers |
+|---|---|---|
+| `test_smoke.py` | 1 | package imports |
+| `test_collectors.py` | 14 | state list order + bad JSON skipped, every cgroup file parsed, `max` = unlimited, missing cgroup, CPU % from two samples, ns inodes + NSpid from fake `/proc`, dead process, events newest-first, byte formatting |
+| `test_model.py` | 6 | CPU needs two samples + history, OOM trip latches → acknowledge → re-trips on next kill, pids trip (fork bomb), pids.max refusals logged once per burst, oom_killed with no cgroup, frozen = paused |
+| `test_app.py` | 2 | headless Textual: rows shown, `a` acknowledges the selected trip; empty state |
+
+Last run: 23/23 passing (WSL2, Python 3.14, Textual 8.2.8, 2026-12-07). Live check: three real
+containers (CPU hog at `--cpu 0.5`, mem hog at `--mem 32M`, fork bomb at `--pids 30`) — dashboard
+showed CPU held at 50 %, `OOM TRIP`, and `PIDS TRIP` with 11 refused forks.
 
 Last run: 48/48 passing, twice in a row, no leftover cgroups or mounts (WSL2 Ubuntu 26.04,
 kernel 6.18, 2026-12-07).

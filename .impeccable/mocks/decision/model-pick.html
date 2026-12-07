@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Containment Lab — MiniBox</title>
+<style>
+/* Terminal sketch, one monospace face. ISO 7010 colour roles. Synthetic sample values. */
+:root{--ground:#F4F2EC;--ink:#141414;--dim:#55524B;--yellow:#F2A900;--red:#A3231F;--blue:#0B5287;--green:#1F7A4D;--field:#FFFFFF}
+*{box-sizing:border-box;margin:0}
+html,body{width:1440px;height:900px;overflow:hidden;background:var(--ground);color:var(--ink);font:17px/20px "DejaVu Sans Mono",Consolas,monospace}
+.top{height:40px;background:var(--ink);color:#fff;display:flex;align-items:center;gap:3ch;padding:0 2ch}
+.top b{background:var(--yellow);color:var(--ink);padding:0 1ch}
+.top .r{margin-left:auto;color:#ccc}
+.grid{display:grid;grid-template-columns:80ch 1fr;gap:2ch;padding:20px 2ch}
+.cell{background:var(--field);margin-bottom:12px;border-left:1.2ch solid var(--green)}
+.cell.sel{outline:3px solid var(--blue)}
+.cell.breach{border-left-color:var(--red)}
+.cell .hd{display:flex;gap:2ch;padding:8px 2ch;font-weight:700}
+.cell .hd .s{margin-left:auto;font-weight:400}
+.band{background:var(--yellow);padding:4px 2ch;display:flex;gap:4ch}
+.cell.breach .band{background:var(--red);color:#fff}
+.cell .use{padding:8px 2ch;display:flex;gap:4ch;color:var(--dim)}
+.h2{color:var(--dim);letter-spacing:.12em;text-transform:uppercase;margin-bottom:12px}
+.panel{background:var(--field);padding:20px 2ch;margin-bottom:20px}
+.gauge{display:flex;justify-content:space-between;margin-top:8px}
+.track{height:20px;background:#E4E1D8;margin:4px 0 8px;position:relative}
+.track i{position:absolute;left:0;top:0;bottom:0;background:var(--ink)}
+.track u{position:absolute;top:-4px;bottom:-4px;width:3px;background:var(--red)}
+.door{display:grid;grid-template-columns:14ch 1fr 1fr;row-gap:8px}
+.door .k{color:var(--dim)}.door .c{color:var(--blue);font-weight:700}
+.stamp{display:inline-block;border:3px solid var(--red);color:var(--red);padding:2px 1ch;font-weight:700;letter-spacing:.15em}
+.log div{padding:3px 0}.log .t{color:var(--dim)}
+.keys{position:absolute;bottom:0;left:0;right:0;height:40px;background:var(--ink);color:#eee;display:flex;align-items:center;gap:3ch;padding:0 2ch}
+.keys b{background:var(--yellow);color:var(--ink);padding:0 .6ch}
+</style></head><body>
+<div class="top"><b>MINIBOX</b><span>containment · 3 cells · 1 breach contained</span><span class="r">DESKTOP-7TAJE95 · refresh 1 s</span></div>
+<div class="grid">
+ <div>
+  <div class="h2">Cells</div>
+  <div class="cell sel"><div class="hd"><span>mb_3f9a1c</span><span>alpine /bin/sh</span><span class="s">● running</span></div>
+   <div class="band"><span>CPU ≤ 0.5</span><span>MEM ≤ 128M</span><span>PIDS ≤ 50</span></div>
+   <div class="use"><span>cpu 50%</span><span>mem 42M</span><span>pids 3</span></div></div>
+  <div class="cell"><div class="hd"><span>mb_7c21e0</span><span>alpine sh -c …</span><span class="s">● running</span></div>
+   <div class="band"><span>CPU ≤ 1.0</span><span>MEM ≤ 128M</span><span>PIDS ≤ 50</span></div>
+   <div class="use"><span>cpu 12%</span><span>mem 88M</span><span>pids 12</span></div></div>
+  <div class="cell breach"><div class="hd"><span>mb_a41d07</span><span>alpine /demo/mem_hog.sh</span><span class="s">✕ oom killed</span></div>
+   <div class="band"><span>MEM ≤ 64M  BREACHED</span><span>memory.events oom_kill 1</span></div>
+   <div class="use"><span class="stamp">CONTAINED</span><span>host unaffected</span></div></div>
+ </div>
+ <div>
+  <div class="panel"><div class="h2">mb_3f9a1c · gauges</div>
+   <div class="gauge"><span>CPU 50%</span><span>cpu.max 50000 100000</span></div><div class="track"><i style="width:98%"></i><u style="left:100%"></u></div>
+   <div class="gauge"><span>MEM 42M / 128M</span><span>memory.max</span></div><div class="track"><i style="width:33%"></i></div>
+   <div class="gauge"><span>PIDS 3 / 50</span><span>pids.max</span></div><div class="track"><i style="width:6%"></i></div>
+  </div>
+  <div class="panel"><div class="h2">Door sign · isolation</div>
+   <div class="door"><span class="k"></span><span class="k">outside</span><span class="k">inside</span>
+    <span class="k">PID</span><span>48213</span><span class="c">1</span>
+    <span class="k">hostname</span><span>DESKTOP-7TAJE95</span><span class="c">mb_3f9a1c</span>
+    <span class="k">pid ns</span><span>4026531836</span><span class="c">4026532245</span></div>
+  </div>
+  <div class="panel log"><div class="h2">Incident log</div>
+   <div style="color:var(--red)"><span class="t">21:40:12</span> mb_a41d07 OOM kill · memory.max 64M · contained</div>
+   <div><span class="t">21:39:55</span> mb_3f9a1c started · cpu 0.5 mem 128M pids 50</div></div>
+ </div>
+</div>
+<div class="keys"><span><b>s</b> stop</span><span><b>p</b> pause</span><span><b>r</b> resume</span><span><b>e</b> exec</span><span><b>n</b> new</span><span><b>q</b> quit</span></div>
+</body></html>

@@ -1,0 +1,423 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-07T09:58:24+00:00",
+  "title": "Design System: MiniBox Dashboard",
+  "extensions": {
+    "colorMeta": {
+      "enamel": {
+        "role": "neutral",
+        "displayName": "Enclosure Enamel",
+        "canonical": "oklch(88.8% 0.006 137.8)",
+        "tonalRamp": [
+          "#0B0B0A",
+          "#232423",
+          "#3E403E",
+          "#5C5E5B",
+          "#7B7E7A",
+          "#9D9F9C",
+          "#C3C5C2",
+          "#EEEFED"
+        ]
+      },
+      "field": {
+        "role": "neutral",
+        "displayName": "Schedule Paper",
+        "canonical": "oklch(96.9% 0.003 128.5)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#242423",
+          "#3F403F",
+          "#5D5E5C",
+          "#7D7D7C",
+          "#9E9F9D",
+          "#C4C4C3",
+          "#EEEEEE"
+        ]
+      },
+      "field-2": {
+        "role": "neutral",
+        "displayName": "Recess Grey",
+        "canonical": "oklch(93.2% 0.005 134.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#232423",
+          "#3F403E",
+          "#5C5E5C",
+          "#7C7E7B",
+          "#9D9F9C",
+          "#C3C4C2",
+          "#EEEFEE"
+        ]
+      },
+      "copper": {
+        "role": "primary",
+        "displayName": "Bus-Bar Copper",
+        "canonical": "oklch(51.1% 0.116 49.3)",
+        "tonalRamp": [
+          "#180500",
+          "#3E1700",
+          "#682B00",
+          "#904615",
+          "#B46639",
+          "#D5895F",
+          "#EEB698",
+          "#FFE7D7"
+        ]
+      },
+      "on-copper": {
+        "role": "primary",
+        "displayName": "Rail Cream",
+        "canonical": "oklch(97.7% 0.016 70.5)",
+        "tonalRamp": [
+          "#0D0B09",
+          "#27231F",
+          "#453F38",
+          "#645C54",
+          "#847C73",
+          "#A59D94",
+          "#C9C3BD",
+          "#F1EEEA"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "oklch(22.6% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#242424",
+          "#404040",
+          "#5D5D5D",
+          "#7D7D7D",
+          "#9E9E9E",
+          "#C4C4C4",
+          "#EEEEEE"
+        ]
+      },
+      "dim": {
+        "role": "neutral",
+        "displayName": "Caption Grey",
+        "canonical": "oklch(45.5% 0.008 145.4)",
+        "tonalRamp": [
+          "#0A0B0A",
+          "#232523",
+          "#3D413D",
+          "#5B5F5B",
+          "#7A7F7A",
+          "#9BA09B",
+          "#C2C5C2",
+          "#EDEFED"
+        ]
+      },
+      "rating-brown": {
+        "role": "tertiary",
+        "displayName": "Rating Brown",
+        "canonical": "oklch(41.4% 0.075 52.6)",
+        "tonalRamp": [
+          "#140803",
+          "#351D0D",
+          "#5B351D",
+          "#7F5134",
+          "#A17153",
+          "#C29376",
+          "#DFBCA7",
+          "#FEEADF"
+        ]
+      },
+      "wire-grey": {
+        "role": "tertiary",
+        "displayName": "Conductor Grey",
+        "canonical": "oklch(55.0% 0.006 247.9)",
+        "tonalRamp": [
+          "#0A0B0C",
+          "#232426",
+          "#3E4042",
+          "#5B5E61",
+          "#7B7E81",
+          "#9C9FA2",
+          "#C2C4C6",
+          "#EDEEF0"
+        ]
+      },
+      "selection-blue": {
+        "role": "secondary",
+        "displayName": "Selector Blue",
+        "canonical": "oklch(50.2% 0.123 255.5)",
+        "tonalRamp": [
+          "#010B1D",
+          "#062447",
+          "#103F77",
+          "#285EA1",
+          "#487FC5",
+          "#6CA1E6",
+          "#A1C7F9",
+          "#DCF1FF"
+        ]
+      },
+      "on-selection": {
+        "role": "secondary",
+        "displayName": "Selection White",
+        "canonical": "oklch(100.0% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#242424",
+          "#404040",
+          "#5D5D5D",
+          "#7D7D7D",
+          "#9E9E9E",
+          "#C4C4C4",
+          "#EEEEEE"
+        ]
+      },
+      "live-green": {
+        "role": "tertiary",
+        "displayName": "Live Green",
+        "canonical": "oklch(50.3% 0.133 145.4)",
+        "tonalRamp": [
+          "#001001",
+          "#002E06",
+          "#004F11",
+          "#1B7028",
+          "#419149",
+          "#68B36D",
+          "#A0D4A1",
+          "#DBF8DC"
+        ]
+      },
+      "paused-amber": {
+        "role": "tertiary",
+        "displayName": "Freeze Amber",
+        "canonical": "oklch(75.5% 0.152 78.6)",
+        "tonalRamp": [
+          "#170700",
+          "#3B1B00",
+          "#643200",
+          "#8A4E00",
+          "#AD6F00",
+          "#CE920B",
+          "#E8BD77",
+          "#FFEBC7"
+        ]
+      },
+      "trip-red": {
+        "role": "tertiary",
+        "displayName": "Trip Red",
+        "canonical": "oklch(54.0% 0.187 28.8)",
+        "tonalRamp": [
+          "#200000",
+          "#4E0000",
+          "#810000",
+          "#AF130E",
+          "#D64135",
+          "#F96B5B",
+          "#FFA496",
+          "#FFDFD5"
+        ]
+      },
+      "trip-wash": {
+        "role": "tertiary",
+        "displayName": "Trip Wash",
+        "canonical": "oklch(91.9% 0.027 29.0)",
+        "tonalRamp": [
+          "#0F0A09",
+          "#2C211F",
+          "#4C3B39",
+          "#6C5855",
+          "#8D7874",
+          "#AE9995",
+          "#D0C0BD",
+          "#F5ECEB"
+        ]
+      },
+      "trip-ink": {
+        "role": "tertiary",
+        "displayName": "Trip Ink",
+        "canonical": "oklch(48.1% 0.168 29.5)",
+        "tonalRamp": [
+          "#1E0000",
+          "#4A0201",
+          "#7B0703",
+          "#A8261B",
+          "#CE4C3D",
+          "#F17362",
+          "#FFA89A",
+          "#FFE0D7"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Block Figures",
+        "purpose": "Selected circuit's three headline readings (Textual Digits, 3 rows + 1-row unit line)."
+      },
+      "title": {
+        "displayName": "Caption / Tag",
+        "purpose": "Panel captions (caption grey), rail name, trip and paused tags."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Table cells, isolation values, event lines, instrument sub-captions."
+      },
+      "label": {
+        "displayName": "Citation",
+        "purpose": "Kernel-file citations, table headers, timestamps, in caption grey."
+      }
+    },
+    "platform": {
+      "kind": "terminal",
+      "unit": "character cell",
+      "font": "single monospace face chosen by the user's terminal",
+      "shadows": "none",
+      "radii": "none",
+      "motion": "none (1 s data refresh only)",
+      "sources": [
+        "dashboard/minibox_dash/theme.py",
+        "dashboard/minibox_dash/app.tcss"
+      ]
+    },
+    "shadows": [],
+    "motion": [],
+    "breakpoints": [
+      {
+        "name": "laptop",
+        "value": "120x36 cells"
+      },
+      {
+        "name": "projector",
+        "value": "160x45 cells"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Copper Rail",
+      "kind": "nav",
+      "refersTo": "copper-rail",
+      "description": "1-row header rail: name, circuit and live counts, TRIPPED badge when latched, host and refresh right-aligned.",
+      "html": "<div class=\"ds-rail\"><b>MINIBOX</b><span>3 circuits · 2 live</span><span class=\"ds-rail-trip\">TRIPPED mb_a41d07 · a to acknowledge</span><span class=\"ds-rail-host\">host lab · cgroup v2 · refresh 1 s</span></div>",
+      "css": ".ds-rail{display:flex;gap:2ch;align-items:center;background:#9A4F20;color:#FFF6EC;padding:0 2ch;white-space:nowrap;font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; line-height: 1.25;} .ds-rail b{margin-right:2ch} .ds-rail-trip{background:#C42F25;color:#FFFFFF;font-weight:700;padding:0 1ch} .ds-rail-host{margin-left:auto;overflow:hidden;text-overflow:ellipsis}"
+    },
+    {
+      "name": "Field with Cited Caption",
+      "kind": "card",
+      "refersTo": "field",
+      "description": "Flat panel on the enamel ground; caption label left, kernel file right.",
+      "html": "<div class=\"ds-ground\"><section class=\"ds-field\"><div class=\"ds-cap\"><b>Circuit schedule</b><span>/var/lib/minibox/containers</span></div><p>Body text in ink.</p></section></div>",
+      "css": ".ds-ground{background:#D8DBD7;padding:1.25em 2ch;font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; line-height: 1.25;} .ds-field{background:#F4F5F3;color:#1C1C1C;padding:1.25em 2ch} .ds-cap{display:flex;justify-content:space-between;gap:2ch;color:#545854;margin-bottom:1.25em;white-space:nowrap} .ds-cap span{overflow:hidden;text-overflow:ellipsis} .ds-field p{margin:0}"
+    },
+    {
+      "name": "Schedule Row",
+      "kind": "custom",
+      "refersTo": "schedule-row-selected",
+      "description": "Circuit schedule rows: load bold ink, rating brown; selected row blue and plain; hover recess grey.",
+      "html": "<table class=\"ds-sched\"><tr><th>Container</th><th>State</th><th class=\"n\">CPU</th><th class=\"n\">MEM</th></tr><tr><td>mb_3f9a1c</td><td class=\"live\">running</td><td class=\"n\"><b>50%</b><i>/50%</i></td><td class=\"n\"><b>42M</b><i>/128M</i></td></tr><tr class=\"sel\"><td>mb_7c21e0</td><td><span class=\"trip\">PIDS TRIP</span></td><td class=\"n\">4%/100%</td><td class=\"n\">88M/128M</td></tr></table>",
+      "css": ".ds-sched{border-collapse:collapse;background:#F4F5F3;color:#1C1C1C;font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; line-height: 1.25;} .ds-sched th{color:#545854;font-weight:400;text-align:left;padding:0 1ch} .ds-sched td{padding:0 1ch} .ds-sched .n{text-align:right} .ds-sched i{font-style:normal;color:#6B3F22} .ds-sched .live{color:#24772F} .ds-sched tr:hover td{background:#E7E9E6} .ds-sched tr.sel td{background:#2E64A8;color:#FFFFFF} .ds-sched .trip{background:#C42F25;color:#FFFFFF;font-weight:700;padding:0 1ch}"
+    },
+    {
+      "name": "State Tags",
+      "kind": "chip",
+      "refersTo": "state-tag-trip",
+      "description": "Running as green text; paused as amber tag with bold ink; trips as red tags with bold white.",
+      "html": "<span class=\"ds-live\">running</span> <span class=\"ds-paused\">paused</span> <span class=\"ds-trip\">OOM TRIP</span>",
+      "css": ".ds-live{color:#24772F;font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; line-height: 1.25;} .ds-paused{background:#E3A21A;color:#1C1C1C;font-weight:700;font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; line-height: 1.25;} .ds-trip{background:#C42F25;color:#FFFFFF;font-weight:700;padding:0 1ch;font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; line-height: 1.25;}"
+    },
+    {
+      "name": "Headline Reading",
+      "kind": "custom",
+      "refersTo": "reading",
+      "description": "Block-figure reading with unit line ending in the rating in brown.",
+      "html": "<div class=\"ds-reading\"><div class=\"fig\">42</div><div class=\"unit\">MiB of <i>128M</i></div></div>",
+      "css": ".ds-reading{background:#F4F5F3;padding:0.5em 2ch;font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; line-height: 1.25;} .ds-reading .fig{font-size:42px;line-height:1;font-weight:700;color:#1C1C1C} .ds-reading .unit{color:#545854} .ds-reading i{font-style:normal;color:#6B3F22}"
+    },
+    {
+      "name": "Limit Bars",
+      "kind": "custom",
+      "refersTo": "limit-bar-memory",
+      "description": "1-row load-vs-limit bars: memory black, PIDs grey, tripped PIDs red, on a recess track.",
+      "html": "<div class=\"ds-bars\"><div class=\"bar\"><span style=\"width:33%\" class=\"mem\"></span></div><div class=\"bar\"><span style=\"width:6%\" class=\"pids\"></span></div><div class=\"bar\"><span style=\"width:100%\" class=\"trip\"></span></div></div>",
+      "css": ".ds-bars{background:#F4F5F3;padding:0.5em 2ch;display:grid;gap:1.25em} .ds-bars .bar{height:1.25em;background:#E7E9E6;display:flex} .ds-bars .mem{background:#1C1C1C} .ds-bars .pids{background:#6F7275} .ds-bars .trip{background:#C42F25}"
+    },
+    {
+      "name": "Isolation Twin",
+      "kind": "custom",
+      "refersTo": "isolation-key-rail",
+      "description": "Host value | copper key rail | container value; own values bold blue, shared values caption grey.",
+      "html": "<div class=\"ds-iso\"><span class=\"h\">48213</span><span class=\"k\">PID</span><span class=\"own\">1</span><span class=\"h\">4026531836</span><span class=\"k\">pid ns</span><span class=\"own\">4026532245</span><span class=\"h\">4026531840</span><span class=\"k\">net ns</span><span class=\"sh\">4026531840 (shared)</span></div>",
+      "css": ".ds-iso{display:grid;grid-template-columns:1fr 12ch 1fr;column-gap:1ch;background:#F4F5F3;padding:0.5em 2ch;font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; line-height: 1.25;} .ds-iso .h{text-align:right;color:#1C1C1C} .ds-iso .k{background:#9A4F20;color:#FFF6EC;text-align:center} .ds-iso .own{color:#2E64A8;font-weight:700} .ds-iso .sh{color:#545854}"
+    },
+    {
+      "name": "Event Lines",
+      "kind": "custom",
+      "refersTo": "event-line-trip",
+      "description": "Newest-first event log; a latched enforcement event is a full trip-wash line in bold trip ink.",
+      "html": "<div class=\"ds-events\"><div class=\"trip\">02:40:12  mb_a41d07  OOM kill · memory.max 64M reached  · a acknowledges</div><div><span class=\"t\">02:39:58</span>  mb_7c21e0  started · cpu 1.0 mem 128M</div></div>",
+      "css": ".ds-events{background:#F4F5F3;color:#1C1C1C;padding:0.5em 2ch;white-space:pre;overflow:hidden;font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; line-height: 1.25;} .ds-events div{overflow:hidden;text-overflow:ellipsis} .ds-events .t{color:#545854} .ds-events .trip{background:#F6DEDA;color:#A8261B;font-weight:700}"
+    },
+    {
+      "name": "Key Bar",
+      "kind": "nav",
+      "refersTo": "key-bar",
+      "description": "Bottom key bar: copper key caps, enamel descriptions on ink.",
+      "html": "<div class=\"ds-keys\"><kbd>a</kbd><span>Acknowledge trip</span><kbd>q</kbd><span>Quit</span></div>",
+      "css": ".ds-keys{background:#1C1C1C;color:#D8DBD7;display:flex;align-items:center;font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; line-height: 1.25;} .ds-keys kbd{background:#9A4F20;color:#FFF6EC;font-weight:700;padding:0 1ch;font-family:inherit} .ds-keys span{padding:0 1ch} .ds-keys kbd:focus-visible{outline:1px solid #2E64A8}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Panel Schedule",
+    "overview": "Each container is a circuit on a distribution board, and the dashboard is that board's printed circuit directory. Every load is shown beside its printed rating (the kernel limit), and when the kernel enforces a limit the circuit trips and stays latched until someone acknowledges it. The look is an enclosure, not a monitoring grid: a light enamel ground, flat lighter fields laid onto it, a copper bus rail across the top, and wire colours carrying the data.\n\nThe surface is a character-cell terminal. There is one monospace face (whatever the user's terminal uses), no shadows, no radii, no motion beyond the 1 s data refresh. Hierarchy comes from tinted fields, bold weight, block-figure numerals and a small, strictly-assigned palette. The ground is light on purpose: the dashboard is projected in lit rooms as often as it is read on a laptop.\n\nDensity is moderate: hierarchy over density. Fields are separated by enamel gutters rather than lines, every panel cites the kernel file it reads in one fixed place, and the only saturated red on screen means a trip.",
+    "keyCharacteristics": [
+      "Light enamel ground with flat lighter fields; colour fields divide, not box-drawing borders.",
+      "Copper rail on top and copper key rail at the centre of the isolation twin.",
+      "IEC wire colours as data series: brown CPU, black memory, grey PIDs.",
+      "Every reading paired with its rating in brown; kernel file cited top-right of each panel.",
+      "Red is reserved for trips, and a trip stays latched until `a` acknowledges it."
+    ],
+    "rules": [
+      {
+        "name": "The Red Means Trip Rule",
+        "body": "Trip red (and its wash/ink pair) appears only for an OOM kill or a `pids.max` hit that has not been acknowledged. A CPU trace above its rating stays brown; throttling is not a trip.",
+        "section": "colors"
+      },
+      {
+        "name": "The Wire Colour Rule",
+        "body": "CPU is brown, memory is black, PIDs are grey, everywhere they are drawn as series. Do not recolour a series for emphasis.",
+        "section": "colors"
+      },
+      {
+        "name": "The Rating Beside The Load Rule",
+        "body": "A reading is never shown without its limit, and the limit is always set in rating brown directly after the load (`42M/128M`, `% CPU of 50% rating`).",
+        "section": "colors"
+      },
+      {
+        "name": "The Cited Source Rule",
+        "body": "Every panel's caption carries the kernel file or path it reads, right-aligned in caption grey on the same row as the label, truncated with an ellipsis rather than wrapped.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tabular Figures Rule",
+        "body": "Numeric columns are right-aligned in fixed columns; text columns are left-aligned. Nothing numeric is centred except the isolation key rail.",
+        "section": "typography"
+      },
+      {
+        "name": "The Fields Divide Rule",
+        "body": "Panels are separated by enamel gutters, not by box-drawing borders. Lines that belong to an instrument (the dashed `╌` rating line on the CPU trace) are part of the world and stay.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do set every limit in rating brown directly after its load.",
+      "Do cite the kernel file in the caption's right slot for every panel and instrument.",
+      "Do separate panels with enamel gutters (2 columns, 1 row) and flat field tints.",
+      "Do keep CPU brown, memory black, PIDs grey wherever they are drawn as series.",
+      "Do put text on amber and red only as bold ink (amber) or bold white (red).",
+      "Do right-align figures in fixed columns and truncate with an ellipsis instead of wrapping."
+    ],
+    "donts": [
+      "Don't draw box-drawing borders around panels; the boxed equal-panel grid with cyan borders is the rejected default.",
+      "Don't use red for anything but an unacknowledged trip, including a CPU trace above its rating.",
+      "Don't use green or amber as fills for anything except the paused tag (amber); green is text only.",
+      "Don't hard-code colours in widget code; widgets take colours from component classes styled in `app.tcss`, which reads the `panel-schedule` theme.",
+      "Don't introduce a second typeface, rounded corners, shadows or animation; the terminal cannot carry them and the world does not want them."
+    ]
+  }
+}

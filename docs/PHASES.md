@@ -10,7 +10,7 @@ Status legend: ⬜ not started · 🟨 in progress · ✅ done
 | 2 | Isolation: overlayfs + namespaces + chroot | ✅ | 1 |
 | 3 | Resource limits: cgroups v2 | ✅ | 1 |
 | 4 | Lifecycle commands | ✅ | 1 |
-| 5 | Dashboard core | ⬜ | 2 |
+| 5 | Dashboard core | ✅ | 1 |
 | 6 | Dashboard advanced + actions | ⬜ | 3 |
 | 7 | Networking (optional) | ⬜ | 3 |
 | 8 | Testing, hardening, UI polish | ⬜ | 3 |
@@ -89,13 +89,16 @@ OOM-killed at ~52 MiB (exit 137, `oom_killed`); fork bomb held at 20/20 with hos
 
 ## Phase 5 — Dashboard core
 
-- [ ] `pyproject.toml`, venv, `minibox-dash` entry point
-- [ ] `collectors.py`: containers from state, usage from cgroup, isolation from `/proc/<pid>/ns`
-- [ ] Container table (ID, status, CPU, MEM, PIDS), 1 s refresh
-- [ ] Usage panel: CPU sparkline with limit line, memory bar, pids bar
-- [ ] Isolation panel: host vs container PID, hostname, namespace inode IDs
-- [ ] pytest for collectors with fake `/sys/fs/cgroup` + `/proc` fixtures
-- [ ] REVIEW.md: how the dashboard reads kernel data
+- [x] Visual direction chosen with impeccable: **Panel Schedule** (see `DESIGN.md` at the root, `.impeccable/surfaces/`)
+- [x] `pyproject.toml` (Textual 8.2), venv at `/opt/minibox-dash/venv`, `minibox-dash` entry point, installed by `scripts/install.sh`
+- [x] `collectors.py`: containers from state, usage from cgroup, isolation from `/proc/<pid>/ns`, events
+- [x] `model.py`: CPU % from successive samples, 2-min history, trip latch (OOM kill / pids.max) with acknowledge
+- [x] Container table ("circuit schedule": load/rating per column), 1 s refresh
+- [x] Usage panel: CPU trace with dashed `cpu.max` rating line, memory bar, pids bar, throttling note
+- [x] Isolation panel: host vs container PID, hostname, 5 namespace inode IDs (shared ones marked)
+- [x] Events panel (pulled forward from Phase 6, read-only): newest first; OOM kills and dashboard-observed pids.max refusals highlighted until acknowledged
+- [x] pytest: collectors + model with fake `/sys/fs/cgroup` + `/proc` trees, headless app test (23 tests)
+- [x] REVIEW.md: how the dashboard reads kernel data
 
 **Exit:** dashboard shows live data for running containers.
 

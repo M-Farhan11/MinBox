@@ -54,9 +54,19 @@ sudo bin/minibox image import alpine images/alpine-minirootfs-*.tar.gz
 
 ## Dashboard
 
+`sudo scripts/install.sh` creates `/opt/minibox-dash/venv`, installs the dashboard (Textual 8.2)
+into it and links `/usr/local/bin/minibox-dash`. Then:
+
 ```bash
-cd dashboard
-python3 -m venv .venv && . .venv/bin/activate
-pip install -e '.[dev]'
-sudo .venv/bin/minibox-dash
+sudo minibox-dash          # needs root to read other processes' /proc/<pid>/ns
 ```
+
+For development, install it editable with the test extras into the same venv:
+
+```bash
+sudo /opt/minibox-dash/venv/bin/pip install -e './dashboard[dev]'
+cd dashboard && sudo /opt/minibox-dash/venv/bin/python -m pytest
+```
+
+If `python3 -m venv` fails with "ensurepip is not available", install the versioned package
+(`apt install python3.X-venv`); `install.sh` does this automatically.

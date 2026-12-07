@@ -183,13 +183,19 @@ The critical section is kept short: read JSON → modify with `jq` → write to 
 
 ## 9. Dashboard
 
-- Textual app, refresh every 1 s, **read-only**. Structure:
-  - `collectors.py` — pure functions returning dataclasses (`ContainerInfo`, `Usage`, `ProcNode`, `Event`).
-  - `widgets/` — `ContainerTable`, `UsagePanel` (CPU sparkline + mem/pids bars), `IsolationPanel`,
-    `ProcessTree`, `EventsLog`.
-  - `app.py` — layout + key bindings: `s` stop, `p` pause, `r` resume, `e` exec, `n` new, `q` quit.
-    Actions call `minibox <cmd>` via `subprocess`.
-  - `app.tcss` — all styling (restyled later with a design skill).
+- Textual 8.2 app, refresh every 1 s, **read-only**. Installed into `/opt/minibox-dash/venv`,
+  linked as `/usr/local/bin/minibox-dash`. Structure:
+  - `collectors.py` — pure functions returning dataclasses (`ContainerInfo`, `Usage`, `Isolation`,
+    `Event`); `ProcNode` arrives with the process tree in Phase 6.
+  - `model.py` — `Monitor.poll()` → `Row` per container: CPU % from successive samples, 2-min
+    history, trip latch (`oom_kill` / `pids.events max` above the acknowledged count).
+  - `widgets/` — `ScheduleTable` (container table, load/rating cells), `CircuitPanel` (block-figure
+    readings, `TraceGraph` CPU trace with `cpu.max` rating line, `LimitBar` memory/PIDs),
+    `IsolationPanel`, `EventsPanel`; Phase 6 adds `ProcessTree`.
+  - `app.py` — layout + key bindings: `a` acknowledge trip, `q` quit. Phase 6 adds `s` stop,
+    `p` pause, `r` resume, `e` exec, `n` new, which call `minibox <cmd>` via `subprocess`.
+  - `theme.py` + `app.tcss` — the *Panel Schedule* theme and all styling; widgets hold no colours.
+    The visual system is recorded in `DESIGN.md` at the repository root.
 - Collectors take a root path parameter so tests can point them at a fake `/sys/fs/cgroup` tree.
 
 ## 10. Networking (optional, Phase 7)

@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Gate Board — MiniBox</title>
+<style>
+/* Terminal sketch, one monospace face. Synthetic sample values. */
+:root{--ground:#0E0F11;--cell:#1B1D21;--ink:#F4F1E8;--dim:#A3A096;--amber:#F2B230;--red:#C7372B}
+*{box-sizing:border-box;margin:0}
+html,body{width:1440px;height:900px;overflow:hidden;background:var(--ground);color:var(--ink);font:17px/20px "DejaVu Sans Mono",Consolas,monospace}
+.top{height:40px;display:flex;align-items:center;gap:3ch;padding:0 2ch;color:var(--amber)}
+.top .r{margin-left:auto;color:var(--dim)}
+.board{margin:10px 2ch 20px}
+.row{display:grid;grid-template-columns:12ch 14ch 22ch 9ch 14ch 9ch 1fr;gap:1ch;margin-bottom:6px}
+.row span{background:var(--cell);padding:8px 1ch;text-align:left}
+.row.h span{background:none;color:var(--dim);padding:0 1ch}
+.row.sel span{background:#2A2D33}
+.row.alert span{background:var(--red);color:#fff}
+.n{text-align:right!important}
+.am{color:var(--amber)}
+.lower{display:grid;grid-template-columns:1fr 1fr;gap:2ch;margin:0 2ch}
+.pass{background:var(--ink);color:var(--ground);display:grid;grid-template-columns:repeat(3,1fr)}
+.pass div{padding:14px 2ch;border-right:2px dashed #9b978c}
+.pass div:last-child{border:0}
+.pass small{display:block;color:#5c5a54;font-size:17px}
+.pass b{font-size:40px;line-height:44px}
+.box{background:var(--cell);padding:16px 2ch;margin-top:20px}
+.cap{color:var(--dim);margin-bottom:10px}
+.iso{display:grid;grid-template-columns:12ch 1fr 1fr;row-gap:6px}.iso .c{color:var(--amber)}
+.tick div{padding:4px 0}.tick .t{color:var(--dim)}
+.keys{position:absolute;bottom:0;left:0;right:0;height:40px;display:flex;align-items:center;gap:3ch;padding:0 2ch;color:var(--dim);border-top:1px solid #2A2D33}
+.keys b{color:var(--amber)}
+</style></head><body>
+<div class="top">MINIBOX DEPARTURES<span class="r">3 containers · DESKTOP-7TAJE95 · 21:40:14</span></div>
+<div class="board">
+ <div class="row h"><span>STARTED</span><span>CONTAINER</span><span>COMMAND</span><span class="n">CPU</span><span class="n">MEM</span><span class="n">PIDS</span><span>STATUS</span></div>
+ <div class="row alert"><span>21:39:41</span><span>mb_a41d07</span><span>/demo/mem_hog.sh</span><span class="n">0%</span><span class="n">64/64M</span><span class="n">0/50</span><span>OOM KILLED · memory.max</span></div>
+ <div class="row sel"><span>21:39:55</span><span>mb_3f9a1c</span><span>/bin/sh</span><span class="n">50%</span><span class="n">42/128M</span><span class="n">3/50</span><span class="am">RUNNING · AT CPU LIMIT</span></div>
+ <div class="row"><span>21:39:58</span><span>mb_7c21e0</span><span>sh -c loop</span><span class="n">12%</span><span class="n">88/128M</span><span class="n">12/50</span><span>RUNNING</span></div>
+</div>
+<div class="lower">
+ <div>
+  <div class="pass"><div><small>CONTAINER</small><b>3f9a1c</b></div><div><small>CPU / LIMIT</small><b>50/50%</b></div><div><small>MEM / LIMIT</small><b>42/128M</b></div></div>
+  <div class="box"><div class="cap">ISOLATION · host / container</div><div class="iso">
+   <span class="cap">PID</span><span>48213</span><span class="c">1</span>
+   <span class="cap">hostname</span><span>DESKTOP-7TAJE95</span><span class="c">mb_3f9a1c</span>
+   <span class="cap">pid ns</span><span>4026531836</span><span class="c">4026532245</span></div></div>
+ </div>
+ <div class="box tick" style="margin-top:0"><div class="cap">CHANGES</div>
+  <div style="color:#FF8A7E"><span class="t">21:40:12</span> mb_a41d07 OOM KILL · memory.max 64M reached</div>
+  <div><span class="t">21:39:58</span> mb_7c21e0 started · cpu 1.0 mem 128M pids 50</div>
+  <div><span class="t">21:39:55</span> mb_3f9a1c started · cpu 0.5 mem 128M pids 50</div></div>
+</div>
+<div class="keys"><span><b>s</b> stop</span><span><b>p</b> pause</span><span><b>r</b> resume</span><span><b>e</b> exec</span><span><b>n</b> new</span><span><b>q</b> quit</span></div>
+</body></html>

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Category standard — MiniBox</title>
+<style>
+/* Terminal sketch in the btop/k9s convention. Synthetic sample values. */
+:root{--ground:#0F1419;--box:#1E252D;--line:#39BAE6;--ink:#E6E1CF;--dim:#8A9199;--green:#7FD962;--red:#F07178}
+*{box-sizing:border-box;margin:0}
+html,body{width:1440px;height:900px;overflow:hidden;background:var(--ground);color:var(--ink);font:17px/20px "DejaVu Sans Mono",Consolas,monospace}
+.g{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:330px 220px 200px;gap:12px;padding:12px}
+.b{border:2px solid var(--line);border-radius:10px;padding:16px 2ch;position:relative}
+.b>h{position:absolute;top:-11px;left:2ch;background:var(--ground);padding:0 1ch;color:var(--line)}
+.wide{grid-column:1/3}
+table{width:100%;border-collapse:collapse}th{color:var(--dim);font-weight:400;text-align:left}td,th{padding:6px 1ch}
+tr.sel td{background:#2A3542}
+.ok{color:var(--green)}.bad{color:var(--red)}
+.bar{height:16px;background:var(--box);margin:6px 0 14px}.bar i{display:block;height:100%;background:var(--green)}
+.keys{position:absolute;bottom:0;left:0;right:0;height:36px;display:flex;gap:3ch;align-items:center;padding:0 2ch;color:var(--dim)}
+.keys b{color:var(--line)}
+</style></head><body>
+<div class="g">
+ <div class="b"><h>containers</h><table>
+  <tr><th>ID</th><th>STATUS</th><th>CPU</th><th>MEM</th><th>PIDS</th></tr>
+  <tr class="sel"><td>mb_3f9a1c</td><td class="ok">running</td><td>50%</td><td>42/128M</td><td>3/50</td></tr>
+  <tr><td>mb_7c21e0</td><td class="ok">running</td><td>12%</td><td>88/128M</td><td>12/50</td></tr>
+  <tr><td>mb_a41d07</td><td class="bad">OOM killed</td><td>0%</td><td>0/64M</td><td>0/50</td></tr></table></div>
+ <div class="b"><h>mb_3f9a1c</h><div>CPU 50% / limit 50%</div>
+  <svg width="100%" height="90" viewBox="0 0 600 90" preserveAspectRatio="none"><line x1="0" y1="14" x2="600" y2="14" stroke="#F07178" stroke-dasharray="6 5"/><polyline fill="none" stroke="#39BAE6" stroke-width="3" points="0,86 60,70 120,40 180,16 600,16"/></svg>
+  <div>Memory 42 / 128M</div><div class="bar"><i style="width:33%"></i></div>
+  <div>PIDs 3 / 50</div><div class="bar"><i style="width:6%"></i></div></div>
+ <div class="b"><h>isolation</h><table><tr><th></th><th>host</th><th>container</th></tr>
+  <tr><td>PID</td><td>48213</td><td>1</td></tr><tr><td>hostname</td><td>DESKTOP-7TAJE95</td><td>mb_3f9a1c</td></tr><tr><td>pid ns</td><td>4026531836</td><td>4026532245</td></tr></table></div>
+ <div class="b"><h>processes</h><div>sh            1 / 48213</div><div>├─ cpu_hog.sh 7 / 48231</div><div>└─ sleep     12 / 48236</div></div>
+ <div class="b wide"><h>events</h><div class="bad">21:40:12 mb_a41d07 OOM kill: memory.max 64M reached</div><div>21:39:55 mb_3f9a1c started (cpu 0.5, mem 128M, pids 50)</div></div>
+</div>
+<div class="keys"><span><b>s</b> stop</span><span><b>p</b> pause</span><span><b>r</b> resume</span><span><b>e</b> exec</span><span><b>n</b> new</span><span><b>q</b> quit</span></div>
+</body></html>

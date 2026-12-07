@@ -389,11 +389,63 @@ Network namespace = own interfaces, routes, iptables. A **veth pair** is a virtu
 in the container (`eth0`), one on the host attached to bridge `mb0`. NAT (`MASQUERADE`) lets
 containers reach outside through the host's IP.
 
-## 12. The dashboard 📘
+## 12. The dashboard 🛠️
 
-Textual TUI, refresh 1 s. Read-only: reads state JSON, `/sys/fs/cgroup/minibox/<id>/*`, `/proc`.
-CPU % = Δ`usage_usec` / Δwall-time. Actions shell out to `minibox` so all logic stays in the engine.
-Terminal UI chosen: keyboard-fast, works over SSH on headless servers.
+**What it does.** `sudo minibox-dash` opens a live terminal screen (Python + Textual) that, once a
+second, shows every container with its usage *next to the kernel limit that bounds it*, what the
+selected container is isolated from, and the engine's events. It never writes to the kernel or the
+state: it only reads files.
+
+**Where the numbers come from** (`dashboard/minibox_dash/collectors.py`, one pure function each):
+
+| Screen | Function | Kernel / engine file |
+|---|---|---|
+| container rows | `list_containers` | `/var/lib/minibox/containers/*.json` (written atomically by `state_write`, so a reader never sees half a file) |
+| CPU % | `read_usage` + `cpu_percent` | `cpu.stat usage_usec` sampled every second: CPU % = Δusage_usec / Δwall-time (µs) |
+| CPU rating line | `Usage.cpu_limit_pct` | `cpu.max` "50000 100000" → 50 % of one CPU |
+| throttling note | `read_usage` | `cpu.stat nr_throttled`, `throttled_usec` |
+| memory bar | `read_usage` | `memory.current` vs `memory.max` |
+| OOM trip | `read_usage` / state | `memory.events oom_kill`, or status `oom_killed` once the cgroup is gone |
+| PIDs bar / PIDS trip | `read_usage` | `pids.current` vs `pids.max`; `pids.events max` = number of refused `fork()`s. No minibox command sees these refusals (they happen inside the container), so the dashboard itself adds a "PIDs limit" event, once per burst |
+| paused | `read_usage` | `cgroup.events frozen 1` |
+| isolation PID | `read_isolation` | `/proc/<pid>/status` `NSpid: 48213 1` (outer → inner PID) |
+| namespace IDs | `read_isolation` | `readlink /proc/<pid>/ns/{pid,uts,mnt,ipc,net}` → `pid:[4026532245]`; compared with `/proc/1/ns/*` |
+| events | `read_events` | `/var/lib/minibox/events.log` (JSON lines) |
+
+**How it works.** `model.Monitor.poll()` calls the collectors, keeps the previous sample per
+container (CPU % needs two samples), a 2-minute CPU history, and the **trip latch**: a container
+"trips" when `oom_kill` or `pids.events max` rises above what the user last acknowledged (`a`). The
+widgets in `widgets/` only draw what the model hands them; all colours live in `app.tcss` and the
+`Panel Schedule` theme (`theme.py`).
+
+**Design.** Each container is drawn as a circuit on an electrical panel with its limits printed as
+*ratings* (e.g. `42M/128M`): a reading is never shown without its limit. When the kernel enforces
+a limit, the circuit trips and stays red until acknowledged, so the examiner can't miss an OOM kill
+that happened while you were talking. Light background because it is shown on projectors.
+
+**Demo.**
+```bash
+sudo minibox run -d --cpu 0.5 --mem 128M alpine sh /demo/cpu_hog.sh   # trace flattens on the dashed 50 % line
+sudo minibox run -d --mem 32M alpine sh /demo/mem_hog.sh              # OOM TRIP, event highlighted
+sudo minibox run -d --pids 30 alpine sh /demo/fork_bomb.sh            # PIDs 30/30, PIDS TRIP, refused forks counted
+sudo minibox-dash                                                     # ↑/↓ select, a acknowledge, q quit
+```
+
+**Likely viva questions.**
+- *Why is CPU % computed, not read?* — the kernel only exposes cumulative CPU time
+  (`usage_usec`); a rate needs two samples divided by the elapsed wall time.
+- *How do you know the container has its own PID namespace?* — the inode behind
+  `/proc/<pid>/ns/pid` differs from PID 1's; same inode = same namespace (that's why `net` shows
+  "shared" for containers started without `--net`).
+- *How do you get the PID the container sees?* — `NSpid` in `/proc/<pid>/status` lists the PID in
+  each nested PID namespace; the last value is the innermost (1 for the container's init).
+- *Why does the dashboard need root?* — `/proc/<pid>/ns/*` of another user's process can't be read
+  without `CAP_SYS_PTRACE`-level access; cgroup files are world-readable.
+- *Why not write to cgroups from the dashboard?* — one place changes state (the CLI, under
+  `flock`); the dashboard shells out to `minibox`, so it can never race the engine.
+- *How do you detect an OOM kill after the cgroup is deleted?* — `_run_finalize` records
+  `oom_killed` in the state file (from `memory.events` before removal); the dashboard reads that.
+- *Why a terminal UI?* — keyboard-fast, works over SSH on headless servers, fits the CLI workflow.
 
 ---
 
