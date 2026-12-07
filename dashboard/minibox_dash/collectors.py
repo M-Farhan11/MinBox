@@ -38,6 +38,7 @@ class ContainerInfo:
     limits: dict[str, str | int | None]
     cgroup: Path
     exit_code: int | None = None
+    net: dict[str, str | int] | None = None  # run --net: {ip, prefix, gateway, bridge, veth}
 
     @property
     def live(self) -> bool:
@@ -79,6 +80,8 @@ class Isolation:
     container_hostname: str
     host_ns: dict[str, int | None] = field(default_factory=dict)  # /proc/1/ns/*
     container_ns: dict[str, int | None] = field(default_factory=dict)  # /proc/<pid>/ns/*
+    host_ip: str | None = None  # bridge address, e.g. "10.88.0.1 mb0" (run --net only)
+    container_ip: str | None = None  # eth0 address inside the container's network namespace
 
 
 @dataclass(frozen=True)
@@ -161,6 +164,7 @@ def list_containers(state_root: Path = STATE_ROOT) -> list[ContainerInfo]:
                 limits=dict(s.get("limits") or {}),
                 cgroup=Path(s.get("cgroup") or ""),
                 exit_code=s.get("exit_code"),
+                net=s.get("net") or None,
             )
         )
     out.sort(key=lambda c: c.created_at)
@@ -234,6 +238,10 @@ def read_isolation(c: ContainerInfo, proc_root: Path = PROC_ROOT) -> Isolation |
         container_hostname=c.id,
         host_ns={ns: _ns_inode(host / "ns" / ns) for ns in NAMESPACES},
         container_ns={ns: _ns_inode(pdir / "ns" / ns) for ns in NAMESPACES},
+        # Addresses come from the state file (net_alloc in lib/net.sh), not from inside the
+        # namespace: reading them there would mean entering it (setns), which a viewer must not.
+        host_ip=f"{c.net.get('gateway', '?')} {c.net.get('bridge', '')}".strip() if c.net else None,
+        container_ip=f"{c.net.get('ip', '?')} eth0" if c.net else None,
     )
 
 

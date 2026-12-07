@@ -56,4 +56,8 @@ class IsolationPanel(Vertical):
                 row(f"{ns} ns", h, f"{c} (shared)", False)
             else:
                 row(f"{ns} ns", h if h is not None else "?", c, True)
+        if iso.container_ip:
+            row("IP", iso.host_ip or "?", iso.container_ip, True)
+        else:
+            row("IP", "host's interfaces", "same (no --net)", False)
         return t

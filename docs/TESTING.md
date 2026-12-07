@@ -34,6 +34,7 @@ Every test uses its own `MINIBOX_ROOT` under the bats temp dir — tests never t
 | `int_image.bats` | 2 | import/list/rm, rejects duplicates / bad names / non-rootfs |
 | `int_run.bats` | 12 | PID 1, private /proc, hostname, ns inodes differ, exit codes, 127, CoW + whiteout, clean image per container, /dev, events, no leaked mounts, args passed through verbatim |
 | `int_limits.bats` | 7 | limit files written, unlimited default, all processes in the cgroup, **CPU cap measured**, **OOM → oom_killed**, **fork bomb held at pids.max**, invalid limits rejected |
+| `int_net.bats` | 8 | own netns with only `lo` + `eth0`, IP/route from state, container ↔ bridge ↔ container + host → container ping, veth on bridge + NAT rule + ip_forward, no `--net` = host netns, **command starts after the network is up**, **6 parallel `run --net` → distinct IPs**, veth removed on stop/rm + IP reused, DNS without loopback stubs. Runs on its own bridge `mbtest0` / 10.99.0.0/16 and removes it afterwards |
 | `int_lifecycle.bats` | 12 | run -d + logs, detached exit code, ps/ps -a, exec (ns + cgroup + exit code), stop via SIGTERM, stop → SIGKILL fallback, pause/resume (no CPU while frozen), stop/rm of paused, logs -f, rm cleanup (state/overlay/log/cgroup/mount), ps repairs dead shim, **10 parallel run -d** |
 
 Container suites remove every container they created in `teardown_file` (`remove_all_containers`).
@@ -55,8 +56,10 @@ Phase 5 run: 23/23 passing (WSL2, Python 3.14, Textual 8.2.8, 2026-12-07). Live 
 containers (CPU hog at `--cpu 0.5`, mem hog at `--mem 32M`, fork bomb at `--pids 30`) — dashboard
 showed CPU held at 50 %, `OOM TRIP`, and `PIDS TRIP` with 11 refused forks.
 
-Last run: 48/48 passing, twice in a row, no leftover cgroups or mounts (WSL2 Ubuntu 26.04,
-kernel 6.18, 2026-12-07).
+Last run: 56/56 passing, twice in a row, no leftover cgroups, mounts, bridge or rules (WSL2
+Ubuntu 26.04, kernel 6.18, 2026-12-07). The first full run after Phase 7 exposed a start-up race
+(exec right after `run -d` could see the host's `/proc`); fixed with `_wait_in_rootfs`, and the
+exec test now runs immediately after `run -d` on purpose.
 
 ## Integration checklist (per command)
 
@@ -71,3 +74,5 @@ kernel 6.18, 2026-12-07).
 4. **Fork bomb** — `run -d --pids 50 alpine sh /demo/fork_bomb.sh` → pids 50/50, host responsive.
 5. **Lifecycle** — pause (CPU drops to 0, frozen), resume, exec, logs, stop, rm.
 6. **Concurrency** — 10 parallel `run -d` → `ps` shows 10 consistent entries.
+7. **Networking** — two `run -d --net` containers: `exec ip addr` (only lo + eth0), ping each
+   other, ping 8.8.8.8; `ip link show master mb0` on the host; dashboard IP row.

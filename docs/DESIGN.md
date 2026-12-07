@@ -73,7 +73,8 @@ tests/bats/  tests/py/
   "cgroup": "/sys/fs/cgroup/minibox/mb_3f9a1c",
   "rootfs": "/var/lib/minibox/overlays/mb_3f9a1c/merged",
   "detached": true,
-  "net": null,                    // or { "ip": "10.88.0.2", "veth": "mbv3f9a1c" }
+  "net": null,                    // run --net: {"ip": "10.88.0.2", "prefix": 16,
+                                  //   "gateway": "10.88.0.1", "bridge": "mb0", "veth": "mbv3f9a1c"}
   "stop_requested": false,        // set by `stop` → final status "stopped" instead of "exited"
   "monitor_pid": 48190            // process that waits for the container (foreground run / shim)
 }
@@ -85,7 +86,8 @@ tests/bats/  tests/py/
 {"ts":"2026-12-07T21:40:12Z","id":"mb_a41d07","type":"oom_kill","msg":"memory.max 64M reached"}
 ```
 
-Types: `created`, `started`, `stopped`, `paused`, `resumed`, `exited`, `oom_kill`, `removed`.
+Types: `created`, `network` (`run --net`), `started`, `stopped`, `paused`, `resumed`, `exited`,
+`oom_kill`, `removed`; the dashboard adds `pids_max` lines it observes itself.
 The engine writes all of them. `oom_kill` replaces `exited` when the container ends with
 `memory.events` `oom_kill` > 0 (recorded once, by `_run_finalize`).
 
@@ -110,7 +112,9 @@ The engine writes all of them. `oom_kill` replaces `exited` when the container e
    - `pids.max` ← N; `memory.oom.group` ← `1` (OOM kills the whole container)
    Every container gets a cgroup, with or without limits (usage, freeze, kill need it).
 4. **State**: `containers/<id>.json` with `status: created` is written under the lock *first*
-   (step 1, reserving the ID); steps 2–3 run in `_run_prepare` with an `ERR`/`EXIT` rollback trap.
+   (step 1, reserving the ID); with `--net`, `net_alloc` claims the lowest free IP in the same
+   critical section. Steps 2–3 run in `_run_prepare` with an `ERR`/`EXIT` rollback trap; with
+   `--net`, `net_init_bridge` then makes sure bridge `mb0`, `ip_forward` and the NAT rules exist.
 5. **Launch** (`_run_launch`; a background job with `<&0` so it keeps the terminal):
    ```
    unshare --pid --fork --mount --uts --ipc [--net] --mount-proc=<merged>/proc --kill-child \
@@ -128,10 +132,19 @@ The engine writes all of them. `oom_kill` replaces `exited` when the container e
    - mounts a tmpfs `/dev` with bind-mounted `null zero full random urandom tty`, a new `devpts`
      instance, `/dev/shm`, and `fd/stdin/stdout/stderr` symlinks,
    - bind-mounts `scripts/demo` read-only at `/demo` (demo workloads),
+   - (`--net`) blocks on the FIFO `overlays/<id>/net.sync` (opened read-write, `read -t 30`) until
+     the host writes `ok`, then bind-mounts `overlays/<id>/resolv.conf` at `/etc/resolv.conf`,
    - `exec env -i PATH=... HOME=/root TERM=... chroot <merged> <cmd...>` — clean environment,
      PID stays 1.
 6. **Record PID**: host PID of container PID 1 = the child of the `unshare` process
-   (`/proc/<unshare_pid>/task/<unshare_pid>/children`). Update state → `running`, `started` event.
+   (`/proc/<unshare_pid>/task/<unshare_pid>/children`).
+   **Network** (`--net`, `_run_release_net` → `net_setup`): veth pair `mbv<hex>`/`mbc<hex>`, move
+   `mbc…` into the container's netns (`ip link set … netns <pid>`), attach `mbv…` to `mb0`, then
+   via `nsenter --net`: `lo` up, rename to `eth0`, address `/16`, default route via `10.88.0.1`.
+   Write `ok` (or `fail`) into the FIFO; `network` event.
+   **Ready**: wait until `/proc/<pid>/root` has the overlay's device:inode (`_wait_in_rootfs`,
+   i.e. PID 1 has chrooted). Only then state → `running`, `started` event — so `run -d` never
+   returns a container whose `exec` would still land in the host's filesystem.
 7. **Foreground**: minibox installs a no-op `INT` handler and waits. Ctrl-C therefore reaches the
    container, not minibox (a handler, not "ignore", because ignored signals are inherited across
    exec). Exit code of unshare = exit code of the command (127 if not found; 128+N if killed by
@@ -141,7 +154,9 @@ The engine writes all of them. `oom_kill` replaces `exited` when the container e
    it leaves `created`, then prints the ID.
 8. **Finalize** (`_run_finalize`, idempotent, under the lock): unmount `merged`, then status ←
    `oom_killed` if `memory.events` `oom_kill` > 0, else `stopped` if `stop_requested`, else
-   `exited`; `pid` ← null, `exit_code`, `finished_at`. Keep `upper/` and the (empty) cgroup until
+   `exited`; `pid` ← null, `exit_code`, `finished_at`; `net_teardown` deletes the host veth if it
+   still exists (normally the kernel already did: the netns died with its last process, taking
+   the inner end and so the pair). Keep `upper/` and the (empty) cgroup until
    `rm` (the changes can be inspected; the OOM counters stay readable).
 9. **Rollback**: an `ERR`/`EXIT` trap during prepare unmounts, deletes the overlay dir, removes
    the cgroup and the state file.
@@ -205,11 +220,25 @@ The critical section is kept short: read JSON → modify with `jq` → write to 
     The visual system is recorded in `DESIGN.md` at the repository root.
 - Collectors take a root path parameter so tests can point them at a fake `/sys/fs/cgroup` tree.
 
-## 10. Networking (optional, Phase 7)
+## 10. Networking (optional, Phase 7) — `lib/net.sh`
 
-Bridge `mb0` 10.88.0.1/16 on host; per container: `veth` pair, one end in container netns
-renamed `eth0`, IP 10.88.0.N, default route via bridge; NAT with `iptables -t nat MASQUERADE`.
-IP allocation stored in state under lock.
+- Without `--net` the container shares the host's network namespace (like `--net=host`).
+- Bridge `mb0` 10.88.0.1/16 (created on first `run --net`, kept afterwards like `docker0`);
+  `ip_forward=1`; iptables rules tagged `-m comment --comment minibox:mb0`:
+  `nat POSTROUTING -s 10.88.0.0/16 ! -o mb0 -j MASQUERADE`, `filter FORWARD -i/-o mb0 -j ACCEPT`.
+- Per container: veth pair, host end `mbv<hex>` on `mb0`, inner end renamed `eth0` with
+  `10.88.x.y/16`, default route via 10.88.0.1; DNS = host nameservers (loopback stubs such as
+  systemd-resolved's 127.0.0.53 replaced by 1.1.1.1), bind-mounted read-only.
+- IP allocation (`net_alloc`): lowest address not used by a created/running/paused container,
+  claimed under `state_lock` together with the container's creation. A stopped container's
+  address is free again (it stays in its state file as history).
+- Start-up ordering: the netns exists only after `unshare`, but user code must not run before the
+  network is up → FIFO handshake (step 5/6 above).
+- `exec` always enters the net namespace too (`nsenter --net`); for a non-`--net` container that is
+  the host's own namespace, so nothing changes.
+- Cleanup: finalize/`rm` call `net_teardown`; `net_destroy` removes the bridge and tagged rules
+  (used by `tests/bats/int_net.bats`, which runs on its own `mbtest0` / 10.99.0.0/16 via
+  `MINIBOX_BRIDGE` / `MINIBOX_NET_PREFIX`).
 
 ## 11. Error handling & cleanup
 

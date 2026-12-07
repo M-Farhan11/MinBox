@@ -139,8 +139,9 @@ lc_ps() {
 # minibox exec <id> <cmd...>
 # Run a new process inside a running container:
 #   1. join the container's cgroup first (so the new process is limited and counted like the rest),
-#   2. nsenter: setns(2) into the container's PID, mount, UTS and IPC namespaces (found through
-#      /proc/<pid>/ns/*), chroot into its root (--root) and cd to its cwd (--wd).
+#   2. nsenter: setns(2) into the container's PID, mount, UTS, IPC and network namespaces (found
+#      through /proc/<pid>/ns/*), chroot into its root (--root) and cd to its cwd (--wd). Without
+#      --net the container's network namespace is the host's, so entering it changes nothing.
 # Entering a PID namespace only affects children, so nsenter forks once more; the command then
 # gets a fresh PID inside the container (not 1).
 lc_exec() {
@@ -157,7 +158,7 @@ lc_exec() {
     env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
         HOME=/root HOSTNAME="$id" TERM="${TERM:-xterm}" \
         sh -c 'echo $$ > "$1/cgroup.procs" && shift && exec "$@"' sh "$cg" \
-        "$(command -v nsenter)" --target "$pid" --pid --mount --uts --ipc --root --wd -- "$@"
+        "$(command -v nsenter)" --target "$pid" --pid --mount --uts --ipc --net --root --wd -- "$@"
 }
 
 # ---------------------------------------------------------------- stop ---------------------------
@@ -286,6 +287,7 @@ lc_rm() {
             _lc_stop_one "$id" 0 >/dev/null
         fi
         overlay_umount "$id"
+        [[ "$(state_get "$id" '.net != null')" == false ]] || net_teardown "$id"
         rm -rf "$(overlay_dir "$id")"
         cg_remove "$id"
         rm -f "$(log_path "$id")"

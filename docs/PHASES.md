@@ -12,7 +12,7 @@ Status legend: ⬜ not started · 🟨 in progress · ✅ done
 | 4 | Lifecycle commands | ✅ | 1 |
 | 5 | Dashboard core | ✅ | 1 |
 | 6 | Dashboard advanced + actions | ✅ | 1 |
-| 7 | Networking (optional) | ⬜ | 3 |
+| 7 | Networking (optional) | ✅ | 1 |
 | 8 | Testing, hardening, UI polish | ⬜ | 3 |
 | 9 | Report, demo, viva prep | ⬜ | 3 |
 
@@ -117,13 +117,20 @@ OOM-killed at ~52 MiB (exit 137, `oom_killed`); fork bomb held at 20/20 with hos
 12 processes held at 12/12 → pause → resume → logs → stop → remove; no state, mount or cgroup
 left (2026-12-07).
 
-## Phase 7 — Networking (optional)
+## Phase 7 — Networking (optional) ✅
 
-- [ ] `mb0` bridge + NAT, IP allocation under lock
-- [ ] `run --net`: veth pair, move into netns, `eth0` + IP + route
-- [ ] Cleanup on stop/rm
-- [ ] Demo: container pings host and another container; `ip a` isolated
-- [ ] REVIEW.md: network namespaces, veth, bridge, NAT
+- [x] `mb0` bridge + NAT (`net_init_bridge`, idempotent, tagged iptables rules), IP allocation under lock (`net_alloc`)
+- [x] `run --net`: `unshare --net`, veth pair, move into netns, `eth0` + IP + route (`net_setup`); DNS via bind-mounted `resolv.conf`
+- [x] FIFO handshake: user command starts only after the network is up
+- [x] Fixed start-up race: `running` only once PID 1 has chrooted (`_wait_in_rootfs`)
+- [x] `exec` enters the net namespace too; cleanup on stop/rm (`net_teardown`), `net_destroy` for tests
+- [x] Dashboard: IP row in the isolation twin; `--net` checkbox in the new-container form
+- [x] Demo: container pings host, another container and 8.8.8.8; `ip a` shows only `lo` + `eth0`
+- [x] bats: `int_net.bats` (8 tests, own bridge `mbtest0` / 10.99.0.0/16)
+- [x] REVIEW.md: network namespaces, veth, bridge, NAT, FIFO handshake
+
+**Exit:** ✅ two `--net` containers: ping gateway, each other, 8.8.8.8, DNS lookup; host pings
+them; veth gone after stop; full suite 56/56 twice in a row (WSL2, 2026-12-07).
 
 ## Phase 8 — Testing, hardening, UI polish
 

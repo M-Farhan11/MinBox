@@ -1,7 +1,8 @@
 """Textual application: layout, 1 s refresh, key bindings.
 
-Read-only: data comes from collectors via model.Monitor. Actions that change containers
-(stop, pause, …) arrive in Phase 6 and will shell out to the `minibox` CLI.
+Reads come from collectors via model.Monitor. Actions that change containers (new, stop,
+pause, resume, exec, remove) never touch the kernel or state directly: they run the `minibox` CLI
+as a child process (actions.py), in a worker thread so the screen keeps refreshing meanwhile.
 """
 
 from __future__ import annotations

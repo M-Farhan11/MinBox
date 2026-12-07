@@ -56,7 +56,9 @@ class CircuitPanel(Vertical):
             note.update("Pick a container in the schedule (arrow keys).")
             return
         info, u = row.info, row.usage
-        prog = PurePosixPath(info.command[-1]).name if info.command else "?"
+        # "sh /demo/cpu_hog.sh 2" → cpu_hog.sh: the first path argument, else the program.
+        prog = next((PurePosixPath(a).name for a in info.command[1:] if "/" in a),
+                    PurePosixPath(info.command[0]).name) if info.command else "?"
         cap.set(f"{info.id} · {prog}", str(info.cgroup))
         if u is None:
             instruments.display = False

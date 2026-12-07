@@ -378,16 +378,83 @@ the kernel releases flock locks when the last file descriptor is closed, includi
 death. *Why is rename atomic?* — `rename(2)` within one filesystem swaps the directory entry in
 one step.
 
-## 10. Inter-process communication 📘
+## 10. Inter-process communication 🛠️
 
-IPC namespace isolation (above). Also MiniBox itself: CLI ↔ dashboard communicate through files
-(state JSON, events log) and the dashboard invokes the CLI as a child process.
+IPC namespace isolation (above). MiniBox itself uses several IPC mechanisms:
+- **Files**: CLI ↔ dashboard share state JSON (atomic `rename`) and the append-only events log.
+- **Child processes + exit status**: the dashboard runs `minibox` (fork/exec), reads its stdout
+  (new ID) and stderr (error message) through pipes, and its exit code (§12.2).
+- **Signals**: `stop` (SIGTERM/SIGKILL), Ctrl-C forwarding (§8).
+- **Named pipe (FIFO)**: the start-up handshake of `run --net` (§11).
 
-## 11. Networking (optional) 📘
+## 11. Networking — `run --net` 🛠️
 
-Network namespace = own interfaces, routes, iptables. A **veth pair** is a virtual cable: one end
-in the container (`eth0`), one on the host attached to bridge `mb0`. NAT (`MASQUERADE`) lets
-containers reach outside through the host's IP.
+**What it does.** `minibox run --net …` gives the container its own network stack with one
+interface, `eth0` (10.88.x.y/16), plugged into a virtual switch on the host. Containers reach each
+other and the host directly, and the internet through the host (NAT). Without `--net` a container
+shares the host's network (the isolation panel shows `net ns … (shared)`).
+
+**Kernel mechanisms.**
+- **Network namespace** (`unshare --net`): a private copy of the network stack — interfaces,
+  IP addresses, routing table, iptables, port numbers. A fresh one contains only `lo`, down.
+- **veth pair**: two virtual interfaces joined like a cable; a packet sent into one comes out of
+  the other. One end is **moved into the container's namespace** (`ip link set mbc… netns <pid>` —
+  a namespace is named by any process inside it) and renamed `eth0`.
+- **Bridge** `mb0`: a software layer-2 switch in the host namespace; every container's host-side
+  veth is a port on it, so containers talk to each other without routing. The bridge itself has
+  10.88.0.1 — the containers' default gateway.
+- **Routing + NAT**: `ip_forward=1` makes the host a router; `iptables -t nat … MASQUERADE`
+  rewrites a container's source address to the host's own on the way out, and conntrack maps the
+  replies back.
+
+**Where.** `lib/net.sh`: `net_init_bridge` (bridge, forward, NAT — idempotent, `iptables -C`
+before `-A`), `net_alloc` (IP under the lock), `net_setup` (veth, move, configure inside with
+`nsenter --net`), `net_resolv_conf`, `net_teardown`, `net_destroy`. Wiring in `lib/run.sh`
+(`_run_prepare`, `_run_launch`, `_run_release_net`) and `lib/container-init.sh` step 3.
+
+**The ordering problem (IPC + synchronization).** The veth can only be moved into the namespace
+after `unshare` has created it — but by then the container's PID 1 is already running. If it
+went straight on to the user's command, that command would start without a network. Solution: a
+**FIFO** (named pipe, `mkfifo overlays/<id>/net.sync`). `container-init.sh` opens it and does a
+blocking `read` (sleeps in the kernel, no busy waiting); the host configures the network and then
+writes `ok` into it, which wakes the container up. `fail` (or a 30 s timeout) makes it exit 1.
+Opening the FIFO read-write on the container side means the host's open-for-write never blocks.
+
+**Start-up race fixed alongside.** `run -d` used to report `running` as soon as PID 1 existed —
+before `container-init.sh` had `chroot`ed. An immediate `exec` could then land in the host's
+filesystem (seen once in the full test run: `ls /proc` showed the host's 59 processes). Now the
+engine waits until `/proc/<pid>/root` (the process's root directory) has the same device:inode as
+the overlay (`_wait_in_rootfs`), and only then records `running`.
+
+**Demo.**
+```bash
+a=$(sudo minibox run -d --net alpine sh -c 'while :; do sleep 1; done')
+b=$(sudo minibox run -d --net alpine sh -c 'while :; do sleep 1; done')
+sudo minibox exec $a ip addr            # only lo + eth0 10.88.0.2/16 — none of the host's NICs
+sudo minibox exec $a ip route           # default via 10.88.0.1 dev eth0
+sudo minibox exec $a ping -c1 10.88.0.3 # container → container (through the bridge)
+sudo minibox exec $a ping -c1 8.8.8.8   # → internet (routed + NAT by the host)
+ping -c1 10.88.0.2                      # host → container
+ip link show master mb0                 # the host ends of the veth cables
+sudo iptables -t nat -S POSTROUTING     # the MASQUERADE rule
+```
+
+**Likely viva questions.**
+- *How can the host move an interface into a container?* — `ip link set <dev> netns <pid>`: the
+  kernel looks up the network namespace of that process (`/proc/<pid>/ns/net`) and moves the
+  device; from then on only that namespace sees it.
+- *What happens to the veth when the container exits?* — the last process leaving a network
+  namespace destroys it; devices in it are deleted, and deleting one end of a veth deletes the
+  pair. `net_teardown` is only a safety net.
+- *Why NAT?* — 10.88.0.0/16 is private; the outside world can't route replies to it. MASQUERADE
+  replaces the source with the host's address, conntrack remembers the mapping and reverses it.
+- *Why is 127.0.0.53 not usable as DNS inside?* — it is the host's loopback; the container's `lo`
+  is a different interface in a different namespace.
+- *How do two concurrent `run --net` not get the same IP?* — `net_alloc` reads the used set and
+  claims an address inside `state_lock`, in the same critical section that creates the container.
+- *FIFO vs pipe?* — a pipe (`|`) only connects a parent with its children; a FIFO has a name in
+  the file system, so two unrelated processes (here: the shim and the container's init, in
+  different namespaces but seeing the same host directory before chroot) can rendezvous on it.
 
 ## 12. The dashboard 🛠️
 
@@ -524,6 +591,8 @@ _(written in Phase 9 — see `TESTING.md` §Demo for the draft)_
 ## Known limitations (be upfront in the viva)
 
 - No user namespace → container root is real root (rootful). 
+- Networking is IPv4 only; no port publishing (`-p 8080:80`); the `mb0` bridge and its NAT rules
+  stay after the last container (like `docker0`) until reboot or `net_destroy`.
 - `chroot` instead of `pivot_root`; no capability dropping, so container root could escape the chroot.
 - `tty` inside prints "not a tty": the terminal is the host's pty, which isn't in the container's
   private devpts instance. Interactive shells still work (we pass the open file descriptor).

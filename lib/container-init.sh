@@ -15,7 +15,9 @@
 #   2. /dev      → a minimal private /dev (tmpfs + a few safe device nodes). Done in our private
 #                  mount namespace, so none of these mounts are visible on the host and they all
 #                  disappear automatically when the container's last process exits.
-#   3. chroot    → change the root directory to the overlay; then exec the user's command, which
+#   3. network   → (run --net only) wait until the host has plugged a veth into our network
+#                  namespace: block on a FIFO (named pipe) until the host writes "ok" into it.
+#   4. chroot    → change the root directory to the overlay; then exec the user's command, which
 #                  replaces this script and keeps PID 1.
 set -Eeuo pipefail
 
@@ -56,7 +58,25 @@ if [[ -n "$demo" ]]; then
     mount --bind -o ro "$demo" "$root/demo"
 fi
 
-# 3. Filesystem: switch root and exec the command with a clean environment.
+# 3. Network (run --net): synchronise with the host. Opening the FIFO read-write never blocks
+#    (we are a reader and a writer), so the host's open-for-write succeeds at once; `read` then
+#    blocks until the host's verdict arrives — no busy waiting, and a timeout if it never does.
+if [[ -n "${MB_NET_SYNC:-}" ]]; then
+    exec {sync_fd}<>"$MB_NET_SYNC"
+    verdict=""
+    read -r -t 30 -u "$sync_fd" verdict || true
+    exec {sync_fd}<&-
+    [[ "$verdict" == ok ]] || { echo "minibox: network setup failed" >&2; exit 1; }
+    # DNS: our own resolv.conf, bind-mounted in our private mount namespace (the image and the
+    # host are untouched). Written by run.sh next to the FIFO.
+    resolv="$(dirname "$MB_NET_SYNC")/resolv.conf"
+    if [[ -f "$resolv" && -d "$root/etc" ]]; then
+        touch "$root/etc/resolv.conf"
+        mount --bind -o ro "$resolv" "$root/etc/resolv.conf"
+    fi
+fi
+
+# 4. Filesystem: switch root and exec the command with a clean environment.
 #    exec keeps the PID (still 1); env -i drops the host's environment variables.
 chroot_bin="$(command -v chroot)"
 exec env -i \

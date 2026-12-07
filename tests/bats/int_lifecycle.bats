@@ -49,6 +49,7 @@ graceful() { bash "$MB" run -d alpine sh -c 'trap "exit 0" TERM; while :; do sle
 
 @test "exec runs inside the container's namespaces and cgroup" {
     id="$(bash "$MB" run -d alpine sleep 60)"
+    # Immediately after run -d returns (no sleep): "running" must already mean "inside its root".
     run bash "$MB" exec "$id" sh -c 'hostname; echo $$; cat /proc/self/cgroup; ls /proc | grep -c "^[0-9]"'
     [ "$status" -eq 0 ]
     [ "${lines[0]}" = "$id" ]                  # UTS namespace

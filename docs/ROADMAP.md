@@ -48,6 +48,9 @@ Record any deviation from the proposal here (date — decision — reason).
 - 2026-12-07 — Dashboard gets `l` (logs viewer) and `d` (remove, `rm -f`) on top of the planned s/p/r/e/n — needed so a demo can be driven entirely from the dashboard, including cleanup. Stop from the dashboard uses `-t 5` (CLI default 10 s) to keep the demo moving.
 - 2026-12-07 — Process tree placed under the schedule (left column) rather than as a separate tab — the isolation/events row stays as it was.
 - 2026-12-07 — Phase 6 finished in week 1 (ahead of plan).
+- 2026-12-07 — Networking: FIFO handshake so the user's command never starts before `eth0` is configured; DNS via a bind-mounted `resolv.conf` (not in the proposal, needed for `wget`/`nslookup` in the demo). Bridge/subnet overridable (`MINIBOX_BRIDGE`, `MINIBOX_NET_PREFIX`) so tests don't touch `mb0`.
+- 2026-12-07 — `running` now means "PID 1 has chrooted" (`_wait_in_rootfs`) — fixes a start-up race found by the Phase 7 test run.
+- 2026-12-07 — Phase 7 (optional) done in week 1 (ahead of plan).
 
 ## Risks
 

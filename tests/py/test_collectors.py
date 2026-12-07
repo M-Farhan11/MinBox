@@ -137,6 +137,14 @@ def test_read_isolation(tmp_path: Path) -> None:
     assert (iso.host_hostname, iso.container_hostname) == ("DESKTOP-7TAJE95", "mb_3f9a1c")
     assert iso.host_ns["pid"] == 4026531836 and iso.container_ns["pid"] == 4026532245
     assert iso.host_ns["pid"] != iso.container_ns["pid"]
+    assert iso.container_ip is None  # started without --net
+
+    write_state(tmp_path / "st", "mb_3f9a1c", tmp_path / "cg",
+                net={"ip": "10.88.0.2", "prefix": 16, "gateway": "10.88.0.1", "bridge": "mb0",
+                     "veth": "mbv3f9a1c"})
+    iso = c.read_isolation(c.list_containers(tmp_path / "st")[0], proc)
+    assert iso is not None
+    assert (iso.host_ip, iso.container_ip) == ("10.88.0.1 mb0", "10.88.0.2 eth0")
 
 
 def test_read_isolation_dead_process(tmp_path: Path) -> None:

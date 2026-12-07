@@ -91,11 +91,9 @@ setup()         { require_container_env; }
     [ "$output" = "-c|a b" ]
 }
 
-@test "unknown image and later-phase options fail cleanly" {
+@test "unknown image and unknown options fail cleanly" {
     run bash "$MB" run nosuchimage true
     [ "$status" -eq 1 ]; [[ "$output" == *"no such image"* ]]
-    run bash "$MB" run --net alpine true
-    [ "$status" -eq 1 ]; [[ "$output" == *"Phase 7"* ]]
     run bash "$MB" run --bogus alpine true
     [ "$status" -eq 1 ]
 }

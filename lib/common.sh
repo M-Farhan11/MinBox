@@ -21,8 +21,6 @@ log_info() { printf 'minibox: %s\n' "$*" >&2; }
 log_warn() { printf 'minibox: warning: %s\n' "$*" >&2; }
 die()      { printf 'minibox: error: %s\n' "$*" >&2; exit 1; }
 
-not_implemented() { die "'$1' is not implemented yet (planned for $2 — see docs/PHASES.md)"; }
-
 # Namespaces, mounts and cgroup writes all need CAP_SYS_ADMIN → run as root.
 require_root() {
     [[ $EUID -eq 0 ]] || die "this command must be run as root (try: sudo minibox ...)"

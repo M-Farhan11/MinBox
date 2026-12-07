@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # run.sh — start a container.
 #
-# OS concepts: PROCESS CREATION (fork/exec), NAMESPACES (PID, mount, UTS, IPC), FILE SYSTEMS
-# (overlayfs copy-on-write, chroot), RESOURCE LIMITS (cgroups v2). Sequence: docs/DESIGN.md §5.
+# OS concepts: PROCESS CREATION (fork/exec), NAMESPACES (PID, mount, UTS, IPC, net), FILE SYSTEMS
+# (overlayfs copy-on-write, chroot), RESOURCE LIMITS (cgroups v2), IPC (a FIFO to hold the
+# container until its network is ready). Sequence: docs/DESIGN.md §5.
 #
-#   _run_prepare:  state "created" → overlay_mount → cgroup + limits
-#   _run_launch:   unshare(+fork) → container-init.sh (join cgroup, hostname, /dev, chroot, exec)
-#                  → record host PID, state "running" → wait
-#   _run_finalize: state "exited" | "stopped" | "oom_killed" → overlay_umount
+#   _run_prepare:  state "created" (+ IP if --net) → overlay_mount → cgroup + limits (→ bridge)
+#   _run_launch:   unshare(+fork) → container-init.sh (join cgroup, hostname, /dev, [wait for
+#                  network], chroot, exec) → record host PID, state "running" → [veth + IP] → wait
+#   _run_finalize: state "exited" | "stopped" | "oom_killed" → overlay_umount, veth removed
 #
 # Foreground: minibox itself runs _run_launch and waits. Detached (-d): a "shim" process started
 # with setsid runs _run_launch in its own session, so it outlives the terminal and is the one that
@@ -55,6 +56,20 @@ _find_container_pid() {
     return 1
 }
 
+# /proc/<pid>/root is the process's root directory (what chroot changed). Its path reads "/" from
+# any namespace, so compare identities instead: device:inode equal to the overlay's merged dir
+# means the chroot has happened. Gives up when the process exits or after ~5 s.
+_wait_in_rootfs() {
+    local pid="$1" root="$2" want _
+    want="$(stat -c %d:%i "$root")"
+    for _ in $(seq 1 250); do
+        [[ "$(stat -L -c %d:%i "/proc/$pid/root" 2>/dev/null)" == "$want" ]] && return 0
+        kill -0 "$pid" 2>/dev/null || return 1
+        sleep 0.02
+    done
+    return 1
+}
+
 log_path() { printf '%s/%s.log\n' "$MB_LOGS" "$1"; }
 
 run_usage() {
@@ -68,7 +83,7 @@ Options:
       --cpu N         CPU limit in cores, e.g. 0.5           (cgroup cpu.max)
       --mem SIZE      Memory limit, e.g. 128M; OOM-kill above (cgroup memory.max)
       --pids N        Maximum number of processes            (cgroup pids.max)
-      --net           Give the container its own network     (Phase 7)
+      --net           Own network namespace: eth0 on bridge mb0 (10.88.0.0/16), NAT out
   -h, --help          Show this help
 
 Demo workloads are mounted read-only at /demo inside every container.
@@ -103,8 +118,8 @@ run_container() {
     local cmd=("$@")
     (( ${#cmd[@]} )) || cmd=(/bin/sh)
 
-    (( net == 0 )) || not_implemented "run --net" "Phase 7"
     cg_validate_limits "$cpu" "$mem" "$pids"
+    (( net == 0 )) || net_require
 
     require_root
     require_cgroup_v2
@@ -112,7 +127,7 @@ run_container() {
     local lower id
     lower="$(image_path "$image")"
 
-    id="$(_run_prepare "$image" "$lower" "$detach" "$cpu" "$mem" "$pids" "${cmd[@]}")"
+    id="$(_run_prepare "$image" "$lower" "$detach" "$net" "$cpu" "$mem" "$pids" "${cmd[@]}")"
 
     if (( detach )); then
         _run_detach "$id"
@@ -123,8 +138,8 @@ run_container() {
 
 # Create state, overlay and cgroup for a new container; print its ID. Rolls back on failure.
 _run_prepare() {
-    local image="$1" lower="$2" detach="$3" cpu="$4" mem="$5" pids="$6"
-    shift 6
+    local image="$1" lower="$2" detach="$3" net="$4" cpu="$5" mem="$6" pids="$7"
+    shift 7
     local id dir
 
     # Reserve an ID and write the initial state under the lock, so two concurrent `run`s
@@ -144,18 +159,25 @@ _run_prepare() {
             cgroup: $cg, rootfs: $rootfs, detached: $detached, net: null,
             stop_requested: false}' \
           --args -- "$@" | state_write "$id"   # "--": a "-c" in the command is not a jq option
-    state_unlock
 
     # If anything fails before the container is launched (a failing command, or a `die` — this
     # runs in a $(...) subshell, so die's exit fires EXIT), undo everything we set up.
     # shellcheck disable=SC2064  # expand $id now, on purpose
     trap "_run_rollback '$id'" ERR EXIT
+    # Claim an IP in the same critical section that created the container: two concurrent
+    # `run --net` can never get the same address.
+    if (( net )); then net_alloc "$id"; fi
+    state_unlock
+
     overlay_mount "$id" "$lower"
     cg_create "$id"
     cg_set_limits "$id" "$cpu" "$mem" "$pids"
+    if (( net )); then net_init_bridge; fi
     trap - ERR EXIT
 
-    event_append "$id" created "image $image${cpu:+, cpu $cpu}${mem:+, mem $mem}${pids:+, pids $pids}"
+    local ip=""
+    if (( net )); then ip="$(state_get "$id" .net.ip)"; fi
+    event_append "$id" created "image $image${cpu:+, cpu $cpu}${mem:+, mem $mem}${pids:+, pids $pids}${ip:+, ip $ip}"
     printf '%s\n' "$id"
 }
 
@@ -197,10 +219,22 @@ run_shim() {
 
 # Start the container's processes and wait for them to finish. Returns the container's exit code.
 _run_launch() {
-    local id="$1" merged cg cmd=()
+    local id="$1" merged cg ip cmd=() sync=""
     merged="$(state_get "$id" .rootfs)"
     cg="$(state_get "$id" .cgroup)"
+    ip="$(state_get "$id" '.net.ip // empty')"
     mapfile -t cmd < <(state_get "$id" '.command[]')
+    local ns=(--pid --fork --mount --uts --ipc)
+    if [[ -n "$ip" ]]; then
+        # --net: a new, empty network namespace. The veth can only be moved into it once it
+        # exists (after unshare), but the user's command must not start before it has a network.
+        # So container-init blocks reading this FIFO (named pipe) until we write "ok" into it.
+        ns+=(--net)
+        sync="$(overlay_dir "$id")/net.sync"
+        rm -f "$sync"
+        mkfifo -m 600 "$sync"
+        net_resolv_conf >"$(overlay_dir "$id")/resolv.conf"
+    fi
     # Remember who is waiting for this container: `ps` only repairs the status of a dead
     # container itself if this process is gone too.
     state_update "$id" '.monitor_pid = ($p | tonumber)' --arg p "$$"
@@ -212,16 +246,21 @@ _run_launch() {
     #   --uts              own hostname
     #   --ipc              own System V IPC / POSIX message queues
     #   --mount-proc=DIR   mount a /proc that shows only this PID namespace's processes
+    #   --net              (with --net only) own network stack: interfaces, routes, ports
     #   --kill-child       if unshare dies, the kernel SIGKILLs the container
     # It runs as a background job so we can learn its PID; `<&0` keeps the terminal as its stdin
     # (non-interactive bash would otherwise give background jobs /dev/null).
-    unshare --pid --fork --mount --uts --ipc \
+    MB_NET_SYNC="$sync" unshare "${ns[@]}" \
             --mount-proc="$merged/proc" --kill-child \
             bash "$MB_HOME/lib/container-init.sh" "$id" "$merged" "$cg" "${cmd[@]}" <&0 &
     local unshare_pid=$! cpid
     cpid="$(_find_container_pid "$unshare_pid")" || cpid=""
+    [[ -z "$sync" ]] || _run_release_net "$id" "$cpid" "$sync"
 
+    # "running" only once PID 1 is inside its root filesystem: until container-init has called
+    # chroot, an `exec` (or anything else that trusts the status) would land in the host's /.
     if [[ -n "$cpid" ]]; then
+        _wait_in_rootfs "$cpid" "$merged" || true
         state_update "$id" '.status = "running" | .pid = ($p | tonumber)' --arg p "$cpid"
         event_append "$id" started "pid $cpid, cmd ${cmd[*]}"
     fi
@@ -245,6 +284,20 @@ _run_launch() {
     return "$rc"
 }
 
+# --net: plug the container into the bridge, then tell container-init (blocked on the FIFO)
+# whether to go on. Opening a FIFO for writing blocks until the reader has it open: `timeout`
+# covers a container that died before getting there.
+_run_release_net() {
+    local id="$1" cpid="$2" sync="$3" verdict=fail
+    if [[ -n "$cpid" ]] && net_setup "$id" "$cpid"; then
+        verdict=ok
+        event_append "$id" network "eth0 $(state_get "$id" .net.ip)/16 on $MB_BRIDGE"
+    else
+        log_warn "network setup for $id failed; the container will exit"
+    fi
+    timeout 10 bash -c 'echo "$1" >"$2"' _ "$verdict" "$sync" 2>/dev/null || true
+}
+
 # Release the container's mount and record how it ended. Safe to call more than once and from
 # different processes (the shim, `stop`, `ps`): only the first call — under the lock — changes
 # anything. <rc> may be "" when the exit code is unknown (the waiting process died).
@@ -262,6 +315,7 @@ _run_finalize() {
     # Unmount before the status changes: whoever sees the final status (e.g. `rm`) may rely on
     # the overlay being released.
     overlay_umount "$id"
+    [[ "$(state_get "$id" '.net != null')" == false ]] || net_teardown "$id"
     oom="$(cg_oom_count "$id")"
     state_update "$id" \
         '.status = (if ($oom | tonumber) > 0 then "oom_killed"
