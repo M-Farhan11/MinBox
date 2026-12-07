@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # common.sh — shared constants and helpers. Sourced by bin/minibox; defines functions only.
+# shellcheck disable=SC2034  # constants here are used by the other modules that source this file
 
 readonly MB_VERSION="0.1.0-dev"
 
@@ -39,4 +40,42 @@ ensure_dirs() {
     touch "$MB_EVENTS" "$MB_LOCKFILE"
 }
 
-# Phase 1 implements: gen_id, parse_size, resolve_id, now_iso.
+# Current time in UTC, ISO-8601 with milliseconds (state files, events). Milliseconds keep
+# containers started within the same second in the right order.
+now_iso() { date -u +%Y-%m-%dT%H:%M:%S.%3NZ; }
+
+# Generate a container ID: "mb_" + 6 random hex chars, e.g. mb_3f9a1c.
+# The ID doubles as the container's hostname (UTS namespace).
+gen_id() {
+    local hex
+    hex="$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"
+    printf 'mb_%s\n' "$hex"
+}
+
+# Convert a human size to bytes: 512K, 128M, 1G, 1.5G, 4096 (case-insensitive, optional B).
+# Used for memory.max, which the kernel expects in bytes.
+parse_size() {
+    local input="${1:-}" num unit mult
+    if [[ ! "$input" =~ ^([0-9]+(\.[0-9]+)?)([KkMmGg]?)[Bb]?$ ]]; then
+        die "invalid size '$input' (examples: 64M, 512K, 1G)"
+    fi
+    num="${BASH_REMATCH[1]}"
+    unit="${BASH_REMATCH[3]^^}"
+    case "$unit" in
+        "") mult=1 ;;
+        K)  mult=1024 ;;
+        M)  mult=$((1024 * 1024)) ;;
+        G)  mult=$((1024 * 1024 * 1024)) ;;
+    esac
+    # awk handles fractional values like 1.5G; printf %d truncates to whole bytes.
+    awk -v n="$num" -v m="$mult" 'BEGIN { printf "%d\n", n * m }'
+}
+
+# Bytes → short human form (for tables): 134217728 → 128M.
+human_size() {
+    awk -v b="${1:-0}" 'BEGIN {
+        split("B K M G T", u, " "); i = 1
+        while (b >= 1024 && i < 5) { b /= 1024; i++ }
+        printf (b == int(b) ? "%d%s\n" : "%.1f%s\n"), b, u[i]
+    }'
+}

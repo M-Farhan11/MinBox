@@ -1,7 +1,45 @@
 #!/usr/bin/env bash
-# install.sh — install MiniBox on Ubuntu 22.04/24.04. Run as root.
-# Phase 1: apt dependencies, /usr/local/bin/minibox symlink, /var/lib/minibox, cgroup controllers,
-#          dashboard venv + minibox-dash entry point.
+# install.sh — install MiniBox on Ubuntu 22.04 / 24.04 (or newer). Run as root:
+#   sudo scripts/install.sh
+#
+# Installs dependencies, links `minibox` into /usr/local/bin, creates /var/lib/minibox and checks
+# the kernel features MiniBox needs. (Dashboard installation is added in Phase 5.)
 set -Eeuo pipefail
-echo "install.sh: not implemented yet (Phase 1 — see docs/PHASES.md)" >&2
-exit 1
+
+[[ $EUID -eq 0 ]] || { echo "install.sh: run as root (sudo scripts/install.sh)" >&2; exit 1; }
+
+repo="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+ok()   { printf '  [ok]   %s\n' "$*"; }
+fail() { printf '  [FAIL] %s\n' "$*" >&2; exit 1; }
+
+echo "==> Installing packages"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq
+apt-get install -y -qq util-linux coreutils jq curl iproute2 iptables python3 python3-venv >/dev/null
+ok "util-linux jq curl iproute2 iptables python3"
+
+echo "==> Checking kernel features"
+[[ "$(stat -fc %T /sys/fs/cgroup)" == "cgroup2fs" ]] || fail "cgroup v2 is not mounted at /sys/fs/cgroup"
+ok "cgroup v2"
+for c in cpu memory pids; do
+    grep -qw "$c" /sys/fs/cgroup/cgroup.controllers || fail "cgroup controller '$c' not available"
+done
+ok "cgroup controllers: cpu memory pids"
+grep -qw overlay /proc/filesystems || modprobe overlay || fail "overlayfs not available"
+ok "overlayfs"
+unshare --pid --fork --mount --uts --ipc true || fail "unshare could not create namespaces"
+ok "namespaces (pid mount uts ipc)"
+
+echo "==> Installing minibox"
+chmod +x "$repo/bin/minibox" "$repo"/scripts/*.sh
+ln -sfn "$repo/bin/minibox" /usr/local/bin/minibox
+ok "/usr/local/bin/minibox -> $repo/bin/minibox"
+mkdir -p /var/lib/minibox/{images,containers,overlays,logs}
+touch /var/lib/minibox/{events.log,.lock}
+ok "/var/lib/minibox"
+
+echo
+echo "Done. Next:"
+echo "  scripts/fetch-alpine.sh"
+echo "  sudo minibox image import alpine images/alpine-minirootfs-*.tar.gz"
+echo "  sudo minibox run alpine /bin/sh"

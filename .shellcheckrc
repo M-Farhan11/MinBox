@@ -1,0 +1,5 @@
+# Resolve `source` paths relative to the repository root (bin/minibox sources lib/*.sh).
+source-path=SCRIPTDIR/..
+external-sources=true
+# jq programs are single-quoted on purpose: $vars inside are jq variables, not shell variables.
+disable=SC2016

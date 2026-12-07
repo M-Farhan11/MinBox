@@ -7,19 +7,19 @@ set -Eeuo pipefail
 MB_HOME="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 readonly MB_HOME
 
-# shellcheck source=../lib/common.sh
+# shellcheck source=lib/common.sh
 source "$MB_HOME/lib/common.sh"
-# shellcheck source=../lib/state.sh
+# shellcheck source=lib/state.sh
 source "$MB_HOME/lib/state.sh"
-# shellcheck source=../lib/image.sh
+# shellcheck source=lib/image.sh
 source "$MB_HOME/lib/image.sh"
-# shellcheck source=../lib/cgroup.sh
+# shellcheck source=lib/cgroup.sh
 source "$MB_HOME/lib/cgroup.sh"
-# shellcheck source=../lib/net.sh
+# shellcheck source=lib/net.sh
 source "$MB_HOME/lib/net.sh"
-# shellcheck source=../lib/run.sh
+# shellcheck source=lib/run.sh
 source "$MB_HOME/lib/run.sh"
-# shellcheck source=../lib/lifecycle.sh
+# shellcheck source=lib/lifecycle.sh
 source "$MB_HOME/lib/lifecycle.sh"
 
 usage() {
@@ -31,6 +31,7 @@ Usage: minibox <command> [options]
 Images:
   image import <name> <rootfs.tar.gz>   Import a root filesystem tarball as an image
   images                                List imported images
+  image rm <name>                       Remove an image (no container may use it)
 
 Containers:
   run [-d] [--cpu N] [--mem SIZE] [--pids N] [--net] <image> <cmd...>
@@ -52,17 +53,18 @@ EOF
 }
 
 main() {
-    local cmd="${1:-help}"
+    local verb="${1:-help}"
     [[ $# -gt 0 ]] && shift
 
-    case "$cmd" in
+    case "$verb" in
         image)
             local sub="${1:-}"
             [[ $# -gt 0 ]] && shift
             case "$sub" in
                 import) image_import "$@" ;;
                 ls|list) image_list "$@" ;;
-                *) die "unknown image subcommand '${sub}' (try: import, ls)" ;;
+                rm)      image_rm "$@" ;;
+                *) die "unknown image subcommand '${sub}' (try: import, ls, rm)" ;;
             esac
             ;;
         images)         image_list "$@" ;;
@@ -76,7 +78,7 @@ main() {
         rm)             lc_rm "$@" ;;
         help|-h|--help) usage ;;
         version|--version) echo "minibox $MB_VERSION" ;;
-        *) usage >&2; die "unknown command '$cmd'" ;;
+        *) usage >&2; die "unknown command '$verb'" ;;
     esac
 }
 
