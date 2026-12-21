@@ -27,6 +27,8 @@ source "$MB_HOME/lib/lifecycle.sh"
 source "$MB_HOME/lib/commit.sh"
 # shellcheck source=lib/judge.sh
 source "$MB_HOME/lib/judge.sh"
+# shellcheck source=lib/explain.sh
+source "$MB_HOME/lib/explain.sh"
 
 usage() {
     cat <<EOF
@@ -49,6 +51,7 @@ Containers:
   pause <id>                            Freeze all processes (cgroup.freeze)
   resume <id>                           Unfreeze a paused container
   logs [-f] <id>                        Show output of a detached container
+  explain <id>                          Say in plain English what isolates and limits it
   diff <id>                             Files the container added, changed or deleted
   commit <id> <new-image>               Save the container's file system as a new image
   rm [-f] <id...>                       Remove stopped containers (-f: stop first)
@@ -94,6 +97,7 @@ main() {
         diff)           ct_diff "$@" ;;
         commit)         ct_commit "$@" ;;
         judge)          judge_main "$@" ;;
+        explain)        ct_explain "$@" ;;
         help|-h|--help) usage ;;
         version|--version) echo "minibox $MB_VERSION" ;;
         *) usage >&2; die "unknown command '$verb'" ;;
