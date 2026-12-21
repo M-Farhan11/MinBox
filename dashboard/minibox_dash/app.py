@@ -157,6 +157,7 @@ class MiniBoxDashboard(App):
 
     def _empty_state(self) -> None:
         empty = self.query_one("#schedule-empty", Static)
+        self.query_one(ScheduleTable).set_class(not self.rows, "-empty")
         if self.rows:
             empty.display = False
             return

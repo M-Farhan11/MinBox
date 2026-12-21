@@ -40,6 +40,9 @@ class ContainerInfo:
     exit_code: int | None = None
     net: dict[str, str | int] | None = None  # run --net: {ip, prefix, gateway, bridge, veth}
 
+    isolated_net: bool = False  # run --no-net: a network namespace with nothing in it
+    binds: list[dict[str, str]] = field(default_factory=list)  # run -v: [{src, dst, mode}]
+
     @property
     def live(self) -> bool:
         return self.status in LIVE_STATUSES
@@ -165,6 +168,8 @@ def list_containers(state_root: Path = STATE_ROOT) -> list[ContainerInfo]:
                 cgroup=Path(s.get("cgroup") or ""),
                 exit_code=s.get("exit_code"),
                 net=s.get("net") or None,
+                isolated_net=bool(s.get("isolated_net")),
+                binds=list(s.get("binds") or []),
             )
         )
     out.sort(key=lambda c: c.created_at)

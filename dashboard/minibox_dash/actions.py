@@ -13,6 +13,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Sequence
 
 # MINIBOX_BIN lets tests point at a fake CLI; otherwise use the installed one.
 MINIBOX_BIN = os.environ.get("MINIBOX_BIN") or shutil.which("minibox") or "minibox"
@@ -48,10 +49,10 @@ def run_cli(args: list[str], state_root: Path, timeout: float = 60) -> Result:
         return Result(False, "", f"{MINIBOX_BIN} not found (install with scripts/install.sh)")
     except subprocess.TimeoutExpired:
         return Result(False, "", f"minibox {args[0]} did not finish within {timeout:.0f} s")
-    return Result(p.returncode == 0, p.stdout.strip(), _error_text(p.stderr, p.returncode))
+    return Result(p.returncode == 0, p.stdout.strip(), error_text(p.stderr, p.returncode))
 
 
-def _error_text(stderr: str, code: int) -> str:
+def error_text(stderr: str, code: int) -> str:
     lines = [ln for ln in stderr.strip().splitlines() if ln.strip()]
     errors = [ln.removeprefix("minibox: error: ") for ln in lines if "error:" in ln]
     if errors:
@@ -60,7 +61,8 @@ def _error_text(stderr: str, code: int) -> str:
 
 
 def run_args(image: str, command: str, cpu: str = "", mem: str = "", pids: str = "",
-             net: bool = False) -> list[str]:
+             net: bool = False, weight: str = "", no_net: bool = False,
+             volumes: Sequence[str] = ()) -> list[str]:
     """Build `minibox run -d …` arguments from the new-container form. Limit values are passed
     through unchanged: the CLI validates them (cg_validate_limits) and its message is shown."""
     if not image:
@@ -70,10 +72,15 @@ def run_args(image: str, command: str, cpu: str = "", mem: str = "", pids: str =
     except ValueError as e:  # unbalanced quotes
         raise ValueError(f"command: {e}") from None
     args = ["run", "-d"]
-    for flag, value in (("--cpu", cpu), ("--mem", mem), ("--pids", pids)):
+    for flag, value in (("--cpu", cpu), ("--mem", mem), ("--pids", pids),
+                        ("--cpu-weight", weight)):
         if value.strip():
             args += [flag, value.strip()]
     if net:
         args.append("--net")
+    if no_net:
+        args.append("--no-net")
+    for v in volumes:  # SRC:DST[:ro]
+        args += ["-v", v]
     # Option parsing in `minibox run` stops at the image name, so the command needs no "--".
     return [*args, image, *argv]

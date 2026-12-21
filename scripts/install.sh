@@ -4,7 +4,7 @@
 #
 # Installs dependencies, links `minibox` into /usr/local/bin, creates /var/lib/minibox and checks
 # the kernel features MiniBox needs, and installs the dashboard into its own virtualenv
-# (/opt/minibox-dash/venv) with `minibox-dash` linked into /usr/local/bin.
+# (/opt/minibox-dash/venv) with `minibox-dash` and `minibox-ui` linked into /usr/local/bin.
 set -Eeuo pipefail
 
 [[ $EUID -eq 0 ]] || { echo "install.sh: run as root (sudo scripts/install.sh)" >&2; exit 1; }
@@ -49,17 +49,21 @@ mkdir -p /var/lib/minibox/{images,containers,overlays,logs}
 touch /var/lib/minibox/{events.log,.lock}
 ok "/var/lib/minibox"
 
-echo "==> Installing dashboard"
+echo "==> Installing dashboard and control panel"
 venv=/opt/minibox-dash/venv
 [[ -x "$venv/bin/python" ]] || python3 -m venv "$venv" || fail "could not create $venv"
 "$venv/bin/pip" install -q --upgrade pip
 "$venv/bin/pip" install -q "$repo/dashboard" || fail "pip install of the dashboard failed"
 ln -sfn "$venv/bin/minibox-dash" /usr/local/bin/minibox-dash
 ok "/usr/local/bin/minibox-dash (Textual, in $venv)"
+ln -sfn "$venv/bin/minibox-ui" /usr/local/bin/minibox-ui
+install -D -m 644 "$repo/scripts/minibox.desktop" /usr/local/share/applications/minibox.desktop
+ok "/usr/local/bin/minibox-ui (control panel) and a MiniBox entry in the applications menu"
 
 echo
 echo "Done. Next:"
 echo "  scripts/fetch-alpine.sh"
 echo "  sudo minibox image import alpine images/alpine-minirootfs-*.tar.gz"
 echo "  sudo minibox run alpine /bin/sh"
+echo "  sudo minibox-ui              # control panel in the browser"
 echo "  sudo minibox-dash            # live dashboard (another terminal)"

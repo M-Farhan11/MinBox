@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=MiniBox
+Comment=Create containers and run work in them
+Exec=sudo minibox-ui
+Terminal=true
+Icon=utilities-system-monitor
+Categories=System;

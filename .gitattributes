@@ -6,3 +6,4 @@ bin/minibox text eol=lf
 *.docx binary
 *.png binary
 *.tar.gz binary
+*.woff2 binary
