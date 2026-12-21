@@ -53,12 +53,15 @@ Caption.sub .caption-label { text-style: none; color: $foreground; }
 
 /* ---------------------------------------------------------------- schedule */
 
+/* 1fr = what the caption leaves: the table scrolls, never the field with its caption. */
 ScheduleTable {
-    height: auto;
-    max-height: 1fr;
+    height: 1fr;
     background: $surface;
     scrollbar-size-vertical: 1;
+    scrollbar-color: $wire-pids;
+    scrollbar-background: $panel;
 }
+ScheduleTable.-empty { height: auto; }
 ScheduleTable > .datatable--header { background: $surface; color: $dim; text-style: none; }
 ScheduleTable > .datatable--cursor { background: $secondary; color: #FFFFFF; }
 ScheduleTable > .datatable--hover { background: $panel; }

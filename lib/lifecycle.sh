@@ -163,7 +163,9 @@ lc_exec() {
     [[ ! -f "/proc/$pid/root$MB_TOOLS/seccomp.bpf" ]] || seccomp=1
     harden_prefix "$net" "$seccomp"
 
-    env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    # exec: this shell has nothing left to do. If it stayed as the parent, it would print a
+    # "Killed ..." job notice into the user's terminal when the container is killed.
+    exec env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
         HOME=/root HOSTNAME="$id" TERM="${TERM:-xterm}" \
         sh -c 'echo $$ > "$1/cgroup.procs" && shift && exec "$@"' sh "$cg" \
         "$(command -v nsenter)" --target "$pid" --pid --mount --uts --ipc --net --root --wd -- \

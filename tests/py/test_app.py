@@ -44,6 +44,20 @@ def test_app_empty_state(tmp_path: Path) -> None:
     asyncio.run(run())
 
 
+def test_long_schedule_keeps_its_caption(tmp_path: Path) -> None:
+    for i in range(30):
+        write_state(tmp_path / "st", f"mb_{i:06x}", tmp_path / "gone", status="exited", pid=None)
+
+    async def run() -> None:
+        app = MiniBoxDashboard(state_root=tmp_path / "st", proc_root=tmp_path)
+        async with app.run_test(size=(120, 36)) as pilot:
+            await pilot.press("end")
+            await pilot.pause()
+            assert app.query_one("#schedule").max_scroll_y == 0  # the table scrolls, not its field
+
+    asyncio.run(run())
+
+
 # --------------------------------------------------------------------------- actions
 
 

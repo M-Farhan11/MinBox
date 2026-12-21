@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MiniBox</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%239A4F20' d='M0 0h16v16H0z'/%3E%3Cpath fill='%23FFF6EC' d='M3 4h10v2H3zM3 7h7v2H3zM3 10h4v2H3z'/%3E%3C/svg%3E">
+<link rel="preload" href="/static/vendor/hyperlegible-next.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/vendor/xterm.css">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="rail">
+  <span class="brand">MINIBOX</span>
+  <nav aria-label="Main">
+    <a href="#/" data-nav="containers">Containers</a>
+    <a href="#/monitor" data-nav="monitor">Live monitor</a>
+    <a href="#/console" data-nav="console">Terminal</a>
+  </nav>
+  <span class="host" id="host"></span>
+</header>
+
+<p class="offline" id="offline" role="alert" hidden></p>
+
+<main>
+  <!-- ------------------------------------------------ containers -->
+  <div class="view workspace" id="view-containers">
+    <aside class="field list" aria-label="Containers">
+      <a class="button primary wide" href="#/new" id="new-link">New container</a>
+      <ul id="containers"></ul>
+      <p class="note" id="list-empty" hidden>No containers yet. The ones you create are listed here.</p>
+    </aside>
+
+    <!-- new container -->
+    <form class="field create" id="create" hidden novalidate>
+      <h1>New container</h1>
+
+      <section>
+        <h2>Image</h2>
+        <p class="note">The files the container starts with. It gets its own copy to change.</p>
+        <div class="choices inline" id="images" role="radiogroup" aria-label="Image"></div>
+        <p class="note" id="no-images" hidden>There are no images yet. Open the
+          <a href="#/console">Terminal</a> and run
+          <code>image import alpine /path/to/alpine-minirootfs.tar.gz</code></p>
+      </section>
+
+      <section>
+        <h2>How much may it use?</h2>
+        <div class="segments" id="sizes" role="group" aria-label="Size">
+          <button type="button" data-size="small">Small</button>
+          <button type="button" data-size="medium">Medium</button>
+          <button type="button" data-size="large">Large</button>
+          <button type="button" data-size="none">No limits</button>
+        </div>
+        <div class="limits">
+          <label for="cpu">CPU cores</label>
+          <input type="range" id="cpu-range" aria-label="CPU cores">
+          <input type="text" inputmode="decimal" id="cpu" name="cpu" placeholder="no limit" autocomplete="off">
+          <label for="mem">Memory</label>
+          <input type="range" id="mem-range" aria-label="Memory">
+          <input type="text" id="mem" name="mem" placeholder="no limit" autocomplete="off">
+          <label for="pids">Processes</label>
+          <input type="range" id="pids-range" aria-label="Processes">
+          <input type="text" inputmode="numeric" id="pids" name="pids" placeholder="no limit" autocomplete="off">
+        </div>
+        <p class="note warn" id="limit-warning" hidden></p>
+      </section>
+
+      <section>
+        <h2>What is it allowed to reach?</h2>
+        <fieldset class="choices">
+          <legend>Network</legend>
+          <label><input type="radio" name="network" value="none" checked>
+            <span><b>No network</b> It cannot send or receive anything.</span></label>
+          <label><input type="radio" name="network" value="private">
+            <span><b>Private network</b> Its own address, and access to the internet and other private containers.</span></label>
+          <label><input type="radio" name="network" value="host">
+            <span><b>Ubuntu's network</b> Shares every connection and port of this computer.</span></label>
+        </fieldset>
+        <fieldset class="folders">
+          <legend>Shared folders</legend>
+          <p class="note" id="no-folders">None. It cannot see any file on this computer.</p>
+          <div id="folders"></div>
+          <button type="button" class="button" id="add-folder">Share a folder</button>
+        </fieldset>
+        <p class="note">Always refused, whatever you choose: mounting disks, loading kernel modules,
+          changing the clock, rebooting, and leaving its own process space.</p>
+      </section>
+
+      <section>
+        <h2>What does it run first?</h2>
+        <div class="choices">
+          <label><input type="radio" name="start" value="idle" checked>
+            <span><b>Nothing yet</b> It waits, and you start work in it with buttons or a shell.</span></label>
+          <label><input type="radio" name="start" value="command">
+            <span><b>A command</b> The container ends when this command ends.</span></label>
+        </div>
+        <input type="text" class="mono" id="command" aria-label="Command" placeholder="sh /demo/cpu_hog.sh 2" autocomplete="off" spellcheck="false" hidden>
+        <details>
+          <summary>CPU priority</summary>
+          <p class="note">When containers compete for a busy CPU, one with weight 200 gets twice the
+            time of one with 100. From 1 to 10000.</p>
+          <input type="text" inputmode="numeric" id="weight" aria-label="CPU weight" placeholder="100" autocomplete="off">
+        </details>
+      </section>
+
+      <footer class="submit">
+        <p class="error" id="create-error" role="alert" hidden></p>
+        <div class="command"><code id="preview"></code></div>
+        <button class="button primary" id="run">Run container</button>
+      </footer>
+    </form>
+
+    <!-- one container -->
+    <div class="detail" id="detail" hidden>
+      <section class="field head">
+        <div>
+          <h1 id="d-id"></h1>
+          <p class="facts" id="d-facts"></p>
+        </div>
+        <div class="actions">
+          <button class="button" data-act="pause">Pause</button>
+          <button class="button" data-act="resume">Resume</button>
+          <button class="button" data-act="stop">Stop</button>
+          <button class="button" data-act="again">New with these settings</button>
+          <button class="button" data-act="remove">Remove</button>
+        </div>
+        <div class="trip" id="d-trip" role="alert" hidden>
+          <p></p><button class="button" data-act="ack">Got it</button>
+        </div>
+        <p class="ended" id="d-ended" hidden></p>
+      </section>
+
+      <div class="left" id="d-live">
+        <section class="field" aria-labelledby="h-use">
+          <h2 id="h-use">Use against its limits</h2>
+          <div class="meters" id="meters"></div>
+        </section>
+
+        <section class="field" aria-labelledby="h-work">
+          <h2 id="h-work">Give it work</h2>
+          <div class="work">
+            <label for="w-cpu">Busy loops</label>
+            <input type="number" id="w-cpu" min="1" max="64" value="2">
+            <button class="button" data-work="cpu" data-amount="w-cpu">Start</button>
+            <button class="button" data-work="cpu-max" data-need="cpu">Use every core</button>
+
+            <label for="w-mem">Memory, MB</label>
+            <input type="number" id="w-mem" min="4" step="4" value="32">
+            <button class="button" data-work="mem" data-amount="w-mem">Start</button>
+            <button class="button" data-work="mem-max" data-need="mem_max">Fill to the limit</button>
+
+            <label for="w-procs">Processes</label>
+            <input type="number" id="w-procs" min="1" max="500" value="10">
+            <button class="button" data-work="procs" data-amount="w-procs">Start</button>
+            <button class="button" data-work="procs-max" data-need="pids_max">Fork bomb</button>
+          </div>
+          <p class="note" id="work-note"></p>
+        </section>
+
+        <section class="field" aria-labelledby="h-procs">
+          <div class="bar"><h2 id="h-procs">Processes</h2>
+            <button class="button" id="end-all" title="Ends everything except process 1, including an open shell">End all work</button></div>
+          <div class="scroll"><table class="procs">
+            <thead><tr><th class="num">Inside</th><th class="num">On Ubuntu</th><th>Command</th><th class="num">Memory</th><th><span class="sr">End</span></th></tr></thead>
+            <tbody id="procs"></tbody>
+          </table></div>
+        </section>
+      </div>
+
+      <section class="field side" id="side">
+        <div class="tabs" role="tablist" aria-label="Container views">
+          <button role="tab" data-tab="shell" id="tab-shell" aria-controls="pane-shell">Shell</button>
+          <button role="tab" data-tab="logs" id="tab-logs" aria-controls="pane-logs">Output</button>
+          <button role="tab" data-tab="explain" id="tab-explain" aria-controls="pane-explain">What isolates it</button>
+        </div>
+        <div class="pane" id="pane-shell" role="tabpanel" aria-labelledby="tab-shell">
+          <div class="shell-start" id="shell-start">
+            <p>Type commands inside this container. It uses one or two of its processes.</p>
+            <button class="button primary" id="open-shell">Open a shell</button>
+          </div>
+          <div class="terms" id="shells"></div>
+        </div>
+        <pre class="pane" id="pane-logs" role="tabpanel" aria-labelledby="tab-logs" tabindex="0"></pre>
+        <pre class="pane" id="pane-explain" role="tabpanel" aria-labelledby="tab-explain" tabindex="0"></pre>
+      </section>
+    </div>
+  </div>
+
+  <!-- ------------------------------------------------ full-page terminals -->
+  <div class="view full" id="view-monitor" hidden></div>
+  <div class="view full" id="view-console" hidden></div>
+</main>
+
+<footer class="keybar" aria-live="polite">
+  <span id="last-label">Last command</span><code id="last">Buttons show the minibox command they ran here.</code>
+</footer>
+
+<dialog id="confirm">
+  <form method="dialog">
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-text"></p>
+    <div class="actions">
+      <button class="button" value="no" autofocus>Keep it</button>
+      <button class="button danger" value="yes">Remove</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" role="alert" hidden><p></p><button class="button" type="button">Close</button></div>
+
+<script src="/static/vendor/xterm.js"></script>
+<script src="/static/vendor/addon-fit.js"></script>
+<script src="/static/vendor/addon-canvas.js"></script>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>
