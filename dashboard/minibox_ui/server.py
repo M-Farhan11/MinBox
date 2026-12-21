@@ -309,8 +309,10 @@ class Panel:
 def open_browser(url: str) -> None:
     """Open the page as the desktop user: a browser should not run as root."""
     user = os.environ.get("SUDO_USER")
-    if "microsoft" in os.uname().release.lower() and shutil.which("powershell.exe"):
-        cmd = ["powershell.exe", "-NoProfile", "-Command", f"Start-Process '{url}'"]  # WSL
+    # WSL: use the Windows browser. By full path, because sudo drops the Windows PATH entries.
+    windows = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+    if "microsoft" in os.uname().release.lower() and os.path.exists(windows):
+        cmd = [windows, "-NoProfile", "-Command", f"Start-Process '{url}'"]
     elif user and shutil.which("xdg-open"):
         cmd = ["runuser", "-u", user, "--", "xdg-open", url]
     else:
