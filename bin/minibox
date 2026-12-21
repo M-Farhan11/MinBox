@@ -21,6 +21,8 @@ source "$MB_HOME/lib/net.sh"
 source "$MB_HOME/lib/run.sh"
 # shellcheck source=lib/lifecycle.sh
 source "$MB_HOME/lib/lifecycle.sh"
+# shellcheck source=lib/commit.sh
+source "$MB_HOME/lib/commit.sh"
 
 usage() {
     cat <<EOF
@@ -42,6 +44,8 @@ Containers:
   pause <id>                            Freeze all processes (cgroup.freeze)
   resume <id>                           Unfreeze a paused container
   logs [-f] <id>                        Show output of a detached container
+  diff <id>                             Files the container added, changed or deleted
+  commit <id> <new-image>               Save the container's file system as a new image
   rm [-f] <id...>                       Remove stopped containers (-f: stop first)
 
 Other:
@@ -77,6 +81,8 @@ main() {
         resume)         lc_resume "$@" ;;
         logs)           lc_logs "$@" ;;
         rm)             lc_rm "$@" ;;
+        diff)           ct_diff "$@" ;;
+        commit)         ct_commit "$@" ;;
         help|-h|--help) usage ;;
         version|--version) echo "minibox $MB_VERSION" ;;
         *) usage >&2; die "unknown command '$verb'" ;;
