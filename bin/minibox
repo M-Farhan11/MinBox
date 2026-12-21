@@ -25,6 +25,8 @@ source "$MB_HOME/lib/run.sh"
 source "$MB_HOME/lib/lifecycle.sh"
 # shellcheck source=lib/commit.sh
 source "$MB_HOME/lib/commit.sh"
+# shellcheck source=lib/judge.sh
+source "$MB_HOME/lib/judge.sh"
 
 usage() {
     cat <<EOF
@@ -50,6 +52,11 @@ Containers:
   diff <id>                             Files the container added, changed or deleted
   commit <id> <new-image>               Save the container's file system as a new image
   rm [-f] <id...>                       Remove stopped containers (-f: stop first)
+
+Judge (grade untrusted programs):
+  judge --setup                         Build the image with gcc and python3 (once)
+  judge [--time S] [--mem SIZE] [--pids N] <tests-dir> <solution...>
+                                        Run .c/.py/.sh solutions on test cases, print verdicts
 
 Other:
   help                                  Show this help
@@ -86,6 +93,7 @@ main() {
         rm)             lc_rm "$@" ;;
         diff)           ct_diff "$@" ;;
         commit)         ct_commit "$@" ;;
+        judge)          judge_main "$@" ;;
         help|-h|--help) usage ;;
         version|--version) echo "minibox $MB_VERSION" ;;
         *) usage >&2; die "unknown command '$verb'" ;;

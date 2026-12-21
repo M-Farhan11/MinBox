@@ -114,6 +114,10 @@ seccomp=0
 [[ ! -f "$root$MB_TOOLS/seccomp.bpf" ]] || seccomp=1
 harden_prefix "$([[ -n "${MB_NET_SYNC:-}" ]] && echo 1 || echo 0)" "$seccomp"
 
+# CPU time this setup has cost so far. It is charged to the container's cgroup, but `judge` must
+# not count it against the program's time limit.
+awk '$1 == "usage_usec" { print $2 }' "$cgroup/cpu.stat" >"$(dirname "$root")/setup_usec"
+
 term="${TERM:-xterm}"
 harden_pivot_root "$root"
 for var in $(compgen -e); do unset "$var"; done
