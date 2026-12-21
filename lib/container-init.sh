@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# container-init.sh — runs INSIDE the container's new namespaces, just before chroot.
+# container-init.sh — runs INSIDE the container's new namespaces, before the user's command.
 #
 # Started by run.sh as:  unshare --pid --fork --mount --uts --ipc --mount-proc=<root>/proc \
 #                            bash container-init.sh <id> <root> <cgroup dir> <cmd...>
 #
 # At this point this process is already PID 1 of a new PID namespace, in its own mount, UTS and
 # IPC namespaces, and a fresh /proc is mounted at <root>/proc. We still see the HOST filesystem
-# (chroot has not happened yet), which lets us use host tools to finish the setup:
+# (the root has not been switched yet), which lets us use host tools to finish the setup:
 #
 #   0. cgroup    → move ourselves into the container's cgroup BEFORE running any user code, so
 #                  every process the container ever creates inherits it (fork copies cgroup
@@ -17,14 +17,28 @@
 #                  disappear automatically when the container's last process exits.
 #   3. network   → (run --net only) wait until the host has plugged a veth into our network
 #                  namespace: block on a FIFO (named pipe) until the host writes "ok" into it.
-#   4. chroot    → change the root directory to the overlay; then exec the user's command, which
-#                  replaces this script and keeps PID 1.
+#   4. harden    → pivot_root into the overlay and detach the host's file system; drop
+#                  capabilities and install the seccomp filter; then exec the user's command,
+#                  which replaces this script and keeps PID 1.
 set -Eeuo pipefail
+
+# shellcheck source=lib/harden.sh
+source "$(dirname "$0")/harden.sh"
 
 id="$1"
 root="$2"
 cgroup="$3"
 shift 3
+
+# The image may have been made by `commit`, so its content is not trusted: refuse to mount on or
+# create a path that a symlink in the image would redirect to somewhere on the host.
+require_inside() {
+    [[ "$(realpath -m "$root$1")" == "$(realpath "$root")$1" ]] \
+        || { echo "minibox: image has a symlink at $1, refusing to use it" >&2; exit 1; }
+}
+require_inside /dev
+require_inside /demo
+require_inside /etc/resolv.conf
 
 # 0. cgroup: "0" = the writing process itself (our host PID differs from our PID 1 here).
 echo 0 >"$cgroup/cgroup.procs"
@@ -76,10 +90,18 @@ if [[ -n "${MB_NET_SYNC:-}" ]]; then
     fi
 fi
 
-# 4. Filesystem: switch root and exec the command with a clean environment.
-#    exec keeps the PID (still 1); env -i drops the host's environment variables.
-chroot_bin="$(command -v chroot)"
-exec env -i \
-    PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-    HOME=/root HOSTNAME="$id" TERM="${TERM:-xterm}" \
-    "$chroot_bin" "$root" "$@"
+# 4. Protection: read-only kernel settings, then swap the root file system and exec the command
+#    with a clean environment and without the privileges it does not need (lib/harden.sh).
+#    exec keeps the PID (still 1).
+harden_proc "$root"
+harden_install_tools "$root"
+seccomp=0
+[[ ! -f "$root$MB_TOOLS/seccomp.bpf" ]] || seccomp=1
+harden_prefix "$([[ -n "${MB_NET_SYNC:-}" ]] && echo 1 || echo 0)" "$seccomp"
+
+term="${TERM:-xterm}"
+harden_pivot_root "$root"
+for var in $(compgen -e); do unset "$var"; done
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export HOME=/root HOSTNAME="$id" TERM="$term"
+exec "${MB_HARDEN[@]}" "$@"

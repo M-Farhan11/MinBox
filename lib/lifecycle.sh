@@ -142,6 +142,8 @@ lc_ps() {
 #   2. nsenter: setns(2) into the container's PID, mount, UTS, IPC and network namespaces (found
 #      through /proc/<pid>/ns/*), chroot into its root (--root) and cd to its cwd (--wd). Without
 #      --net the container's network namespace is the host's, so entering it changes nothing.
+#   3. setpriv (from the container's read-only /dev/.minibox): give up the same privileges as the
+#      container's own processes did, otherwise exec would hand out full root.
 # Entering a PID namespace only affects children, so nsenter forks once more; the command then
 # gets a fresh PID inside the container (not 1).
 lc_exec() {
@@ -154,11 +156,18 @@ lc_exec() {
     [[ "$status" == running ]] || die "container $id is $status (exec needs a running container)"
     pid="$(state_get "$id" .pid)"
     cg="$(cg_path "$id")"
+    [[ -f "/proc/$pid/root$MB_TOOLS/setpriv" ]] \
+        || die "container $id was started by an older minibox, restart it to use exec"
+    local net=0 seccomp=0
+    [[ "$(state_get "$id" '.net != null')" == false ]] || net=1
+    [[ ! -f "/proc/$pid/root$MB_TOOLS/seccomp.bpf" ]] || seccomp=1
+    harden_prefix "$net" "$seccomp"
 
     env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
         HOME=/root HOSTNAME="$id" TERM="${TERM:-xterm}" \
         sh -c 'echo $$ > "$1/cgroup.procs" && shift && exec "$@"' sh "$cg" \
-        "$(command -v nsenter)" --target "$pid" --pid --mount --uts --ipc --net --root --wd -- "$@"
+        "$(command -v nsenter)" --target "$pid" --pid --mount --uts --ipc --net --root --wd -- \
+        "${MB_HARDEN[@]}" "$@"
 }
 
 # ---------------------------------------------------------------- stop ---------------------------
