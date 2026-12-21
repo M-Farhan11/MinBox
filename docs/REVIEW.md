@@ -12,13 +12,14 @@ demonstrate it, and the questions an examiner is likely to ask.
 
 MiniBox is a container engine written in Bash. A container is **not** a virtual machine — it is an
 ordinary Linux process that the kernel has been told to (1) show a restricted view of the system
-(**namespaces**), (2) limit in resources (**cgroups v2**), and (3) give a private root directory
-(**overlayfs + chroot**). MiniBox issues those kernel requests directly with `unshare`, `mount`,
-`chroot` and writes to `/sys/fs/cgroup`. The Python dashboard reads `/proc` and `/sys/fs/cgroup`
+(**namespaces**), (2) limit in resources (**cgroups v2**), (3) give a private root directory
+(**overlayfs + pivot_root**), and (4) strip of the privileges it does not need
+(**capabilities + seccomp**). MiniBox issues those kernel requests directly with `unshare`, `mount`,
+`pivot_root` and writes to `/sys/fs/cgroup`. The Python dashboard reads `/proc` and `/sys/fs/cgroup`
 every second to show the kernel enforcing those rules live.
 
 **Container vs VM:** a VM runs its own kernel on virtual hardware; containers share the host
-kernel. Hence containers start in milliseconds and use MBs, but can only run Linux binaries for
+kernel. Hence containers start in about a second (0.8 s measured in WSL2) and use MBs, but can only run Linux binaries for
 the same kernel.
 
 ---
@@ -56,8 +57,8 @@ all containers; overlayfs gives each a private writable layer on top.
 **How:** `unshare --pid --fork`. `unshare(CLONE_NEWPID)` does not move the caller into the new
 namespace — only its *next child* is. That's why `--fork` is required: unshare `fork()`s, and the
 child becomes PID 1 of the new namespace. That child runs `container-init.sh`, which ends with
-`exec chroot ... <cmd>`. `exec` replaces the program but keeps the PID, so the user's command is
-PID 1. The chain is **fork once, exec three times** (bash → env → chroot → cmd).
+`exec setpriv ... <cmd>`. `exec` replaces the program but keeps the PID, so the user's command is
+PID 1. The chain is **fork once, exec three times** (bash → setpriv → cmd).
 
 **Finding the host PID:** unshare stays outside the namespace; its only child is the container.
 The kernel lists children in `/proc/<unshare_pid>/task/<unshare_pid>/children`
@@ -127,7 +128,7 @@ sudo minibox run alpine readlink /proc/self/ns/uts   # different number
 sudo minibox run alpine ls /dev                  # only the safe nodes
 ```
 
-## 3. File system: overlayfs + chroot 🛠️
+## 3. File system: overlayfs + pivot_root 🛠️
 
 **overlayfs** merges a read-only `lowerdir` (the Alpine image) with a writable `upperdir` into a
 `merged` view. Reads fall through to lower; the first write to a lower file **copies it up** into
@@ -145,12 +146,13 @@ new container starts from the clean image.
   merged/  ← lower+upper combined = the container's /
 ```
 
-**chroot** changes the process's root directory to `merged`, so `/` inside means `merged/`.
-It runs through `env -i` so no host environment variables leak in. (Note: `chroot` alone is
-escapable by a root process; real engines use `pivot_root` and drop capabilities. With a private
-mount namespace it's adequate for this project — listed under known limitations.)
+**pivot_root** makes `merged` the root of the container's whole mount namespace; the host's old
+root is then unmounted, so it is not reachable at all (details: §13). `chroot` would only change
+where one process starts looking up paths. The host's environment variables are removed before the
+command starts.
 
-**Code:** `lib/run.sh` → `overlay_mount`, `overlay_umount`; `lib/container-init.sh` → `chroot`.
+**Code:** `lib/run.sh` → `overlay_mount`, `overlay_umount`; `lib/harden.sh` →
+`harden_pivot_root`.
 
 **Demo:**
 ```bash
@@ -421,7 +423,7 @@ writes `ok` into it, which wakes the container up. `fail` (or a 30 s timeout) ma
 Opening the FIFO read-write on the container side means the host's open-for-write never blocks.
 
 **Start-up race fixed alongside.** `run -d` used to report `running` as soon as PID 1 existed —
-before `container-init.sh` had `chroot`ed. An immediate `exec` could then land in the host's
+before `container-init.sh` had switched root. An immediate `exec` could then land in the host's
 filesystem (seen once in the full test run: `ls /proc` showed the host's 59 processes). Now the
 engine waits until `/proc/<pid>/root` (the process's root directory) has the same device:inode as
 the overlay (`_wait_in_rootfs`), and only then records `running`.
@@ -454,7 +456,7 @@ sudo iptables -t nat -S POSTROUTING     # the MASQUERADE rule
   claims an address inside `state_lock`, in the same critical section that creates the container.
 - *FIFO vs pipe?* — a pipe (`|`) only connects a parent with its children; a FIFO has a name in
   the file system, so two unrelated processes (here: the shim and the container's init, in
-  different namespaces but seeing the same host directory before chroot) can rendezvous on it.
+  different namespaces but seeing the same host directory before the root switch) can rendezvous on it.
 
 ## 12. The dashboard 🛠️
 
@@ -582,23 +584,112 @@ every change behind the same `flock`. *Why a thread, not `async`?* — `subproce
 a worker thread keeps the event loop (screen refresh, keys) running. *How does the user see
 failures?* — exit status ≠ 0 → the `minibox: error:` line from stderr becomes the toast text.
 
+## 13. Protection: capabilities, seccomp, pivot_root 🛠️
+
+**What:** namespaces limit what a process can *see*, cgroups what it can *use*. This part limits what
+it may *ask the kernel to do*. Always on, for `run` and `exec`.
+
+**How:**
+- **Capabilities:** root's power is split into 41 privileges on our kernel. All but 11 are removed
+  from the bounding set, which no later `exec()` can grow. `--net` containers also keep `net_raw`
+  for `ping`. `setpriv` does this.
+- **`no_new_privs`:** setuid programs and file capabilities can no longer raise privileges.
+- **seccomp:** a BPF program the kernel runs on every system call. 42 administrative calls return
+  `EPERM`; `clone` with any `CLONE_NEW*` flag is also refused; `clone3` returns `ENOSYS`, so libc
+  falls back to `clone`, whose flags the filter can read. MiniBox writes the BPF bytes itself.
+- **`pivot_root`** swaps the root of the whole mount namespace, then the old root is unmounted.
+  With `chroot` the host's tree stays mounted and root can escape.
+- `/proc/sys` and similar are remounted read-only, because those settings are not namespaced.
+
+**Code:** `lib/harden.sh`: `harden_prefix`, `harden_seccomp_filter`, `harden_pivot_root`,
+`harden_proc`, `harden_install_tools`. **Tests:** `int_harden.bats`.
+
+**Demo:**
+```bash
+sudo minibox run alpine mount -t tmpfs none /mnt        # permission denied, although uid 0
+sudo minibox run alpine grep -E 'CapBnd|NoNewPrivs|Seccomp' /proc/self/status
+```
+
+**Likely questions:** *Why is `setpriv` bind-mounted from the host?* The image does not contain it,
+and after `pivot_root` the host's programs are gone. *When is there no seccomp?* When util-linux is
+older than 2.41 or the machine is not x86_64; `minibox explain` then says "NOT filtered".
+
+## 14. diff, commit, volumes, --no-net, --cpu-weight 🛠️
+
+- **`diff`** lists the overlay's upper directory: only in upper = added, also in the image =
+  changed, character device 0:0 = deleted. **`commit`** freezes a running container, copies the
+  merged view to a temp directory, renames it into place and thaws. Code: `lib/commit.sh`.
+- **`-v SRC:DST[:ro]`** is a bind mount made in the container's own mount namespace, always with
+  `nosuid,nodev`. Code: `run_add_bind`, `container-init.sh`.
+- **`--no-net`** creates a network namespace and connects nothing to it.
+- **`--cpu-weight N`** writes `cpu.weight`, a share that only matters when groups compete. Test:
+  weights 300 and 100 on one CPU used 1131 ms and 376 ms, about 3:1.
+
+**Demo:**
+```bash
+id=$(sudo minibox run -d alpine sh -c 'echo hi >/etc/new; rm /etc/motd; sleep 600')
+sudo minibox diff $id              # D /etc/motd, A /etc/new
+sudo minibox commit $id myimage2
+```
+
+## 15. Judge 🛠️
+
+**What:** `minibox judge <tests-dir> <solution...>` grades untrusted `.c`, `.py` and `.sh` programs.
+
+**How:** every test gets a fresh container with no network, one CPU, the solution mounted read-only
+and the expected output kept outside. The verdict comes from counters the program cannot change:
+`pids.events` (Process Limit), `memory.events` (Memory Limit), `cpu.stat` (Time Limit), signals and
+the exit code (Output Limit, Runtime Error), and only then the output.
+
+**Likely questions:** *Why CPU time?* It hardly depends on how busy the machine is; a wall-clock
+limit still catches programs that only sleep. *Why check processes before memory?* A fork bomb can
+also fill the memory, but a plain memory hog never forks. *Why is `sh` PID 1 and not the solution?*
+The kernel does not deliver signals like `SIGXFSZ` to a namespace's PID 1 without a handler.
+
+**Code:** `lib/judge.sh`: `_judge_run`, `_judge_verdict`. **Tests:** `int_judge.bats`.
+
+## 16. explain 🛠️
+
+`minibox explain <id>` says in plain English what a container can see, use, change and ask for. Each
+statement is read from `/proc` or the cgroup at that moment and printed with its source, so it can
+be checked with `cat` or `readlink`. It changes nothing. **Code:** `lib/explain.sh`.
+
+## 17. Web control panel 🛠️
+
+**What:** `sudo minibox-ui` serves a local page (port 8090) to create containers, give them work, and
+open shells. It uses the dashboard's collectors to read, and runs the `minibox` CLI for every change.
+
+**How:**
+- **Access:** the server runs as root, so it listens on 127.0.0.1 only, every request needs a random
+  key made at each start, and `Host` and `Origin` must be its own address. That stops other
+  websites from sending it commands (CSRF, DNS rebinding).
+- **Terminals:** `pty.openpty()` gives two connected devices. The program gets one end and behaves
+  as on a real terminal; the server passes the other end to the browser over a WebSocket.
+- **MiniBox terminal:** runs `minibox` commands only. Lines are split into arguments and never
+  given to a shell, so `ps; reboot` cannot run `reboot`.
+
+**Code:** `dashboard/minibox_ui/`: `server.py` (`guard`), `commands.py`, `terminal.py`, `console.py`.
+**Tests:** `tests/py/test_ui.py`.
+
 ---
 
 ## Demo script (final)
 
-_(written in Phase 9 — see `TESTING.md` §Demo for the draft)_
+Five-minute order: [viva/userflow.md](../viva/userflow.md). Per member: `docs/vivaprep.docx`.
 
 ## Known limitations (be upfront in the viva)
 
-- No user namespace → container root is real root (rootful). 
+- No user namespace → container root is uid 0 on the host too, although with only 11 of 41
+  capabilities.
 - Networking is IPv4 only; no port publishing (`-p 8080:80`); the `mb0` bridge and its NAT rules
   stay after the last container (like `docker0`) until reboot or `net_destroy`.
-- `chroot` instead of `pivot_root`; no capability dropping, so container root could escape the chroot.
+- Without `--net` or `--no-net` a container shares the host's network.
 - `tty` inside prints "not a tty": the terminal is the host's pty, which isn't in the container's
   private devpts instance. Interactive shells still work (we pass the open file descriptor).
 - No image registry; Alpine rootfs imported from a tarball.
-- No seccomp.
+- The seccomp filter needs x86_64 and util-linux 2.41 or newer; without them (e.g. stock Ubuntu
+  24.04) system calls are not filtered.
 - No cgroup namespace: `/proc/self/cgroup` inside shows the host path `/minibox/<id>`.
-- Demo workloads are bind-mounted read-only at `/demo` in every container (convenience, not a
-  general volume feature).
+- Demo workloads are bind-mounted read-only at `/demo` in every container (convenience;
+  for your own folders use `-v`).
 - If the shim is killed, the exit code of a container is lost (`ps` shows `exited(?)`).

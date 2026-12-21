@@ -22,10 +22,12 @@ must be noted in `docs/ROADMAP.md` under "Scope decisions".
 | `lib/state.sh` | Container state JSON, guarded by `flock` |
 | `lib/cgroup.sh` | cgroup v2 create/limit/usage/freeze/kill |
 | `lib/run.sh` | overlayfs + `unshare` — starting containers |
-| `lib/container-init.sh` | Runs inside the new namespaces: hostname, private `/dev`, `chroot` + exec |
+| `lib/container-init.sh` | Runs inside the new namespaces: hostname, private `/dev`, volumes, root switch, exec |
+| `lib/harden.sh` | Capabilities, `no_new_privs`, seccomp, `pivot_root` |
 | `lib/lifecycle.sh` | `ps`, `exec`, `stop`, `pause`, `resume`, `logs`, `rm` |
 | `lib/net.sh` | Optional: bridge + veth + network namespace |
-| `dashboard/` | Python package `minibox_dash` (Textual TUI). **Read-only** on the kernel. |
+| `lib/commit.sh`, `lib/judge.sh`, `lib/explain.sh` | `diff`/`commit`, `judge`, `explain` |
+| `dashboard/` | Python package `minibox_dash` (Textual TUI) and `minibox_ui` (web panel). **Read-only** on the kernel. |
 | `scripts/` | `install.sh`, `uninstall.sh`, demo workloads |
 | `tests/bats/` | Bash tests (bats-core) |
 | `tests/py/` | Dashboard tests (pytest) |
@@ -41,6 +43,7 @@ must be noted in `docs/ROADMAP.md` under "Scope decisions".
 | `docs/REVIEW.md` | **Every time a feature is built**: what it does, how it works, the kernel mechanism, the exact file/function, demo commands, likely viva questions. This is the viva study guide. |
 | `docs/SETUP.md` | Environment/tooling changes. |
 | `docs/TESTING.md` | New test suites or demo scenarios. |
+| `viva/*.md`, `docs/vivaprep.docx` | Architecture, features, dependencies, user flow or viva answers change. |
 
 A feature is not "done" until its `REVIEW.md` entry and `PHASES.md` checkbox are updated.
 

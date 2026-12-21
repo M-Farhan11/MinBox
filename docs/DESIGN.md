@@ -7,7 +7,7 @@ them in the same commit.
 
 ```
 ┌──────────────────────────┐   actions (shell out)   ┌──────────────────────────────┐
-│  minibox CLI (Bash)      │◄────────────────────────│  Dashboard (Python+Textual)  │
+│  minibox CLI (Bash)      │◄────────────────────────│  minibox-dash, minibox-ui    │
 │  run ps stop exec rm ... │                         │  graphs, tree, isolation     │
 └────────────┬─────────────┘                         └───────┬───────────────┬──────┘
              │ sources                                       │ reads         │ reads
@@ -21,7 +21,7 @@ them in the same commit.
 └───────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Three layers: **user interface** (CLI, dashboard) → **engine** (Bash modules) → **kernel** (does
+Three layers: **user interface** (CLI, dashboard, web panel) → **engine** (Bash modules) → **kernel** (does
 the real isolation and enforcement). MiniBox itself holds no daemon; every command is a short-lived
 process that reads/writes state on disk.
 
@@ -35,10 +35,16 @@ lib/state.sh                state_lock/unlock, state_write, state_get, state_upd
 lib/image.sh                image_import, image_list, image_rm, image_path
 lib/cgroup.sh               cg_init, cg_create, cg_set_limits, cg_add_pid, cg_usage, cg_freeze, cg_kill, cg_remove
 lib/run.sh                  run_container, _run_prepare/_launch/_finalize, run_shim, overlay_mount/umount
-lib/container-init.sh       runs inside the new namespaces: hostname, private /dev, chroot+exec
+lib/container-init.sh       runs inside the new namespaces: hostname, private /dev, volumes, root switch, exec
+lib/harden.sh               harden_prefix (capabilities, no_new_privs), harden_seccomp_filter, harden_proc,
+                            harden_install_tools, harden_pivot_root
 lib/lifecycle.sh            lc_ps, lc_exec, lc_stop, lc_pause, lc_resume, lc_logs, lc_rm
 lib/net.sh                  (optional) net_init_bridge, net_setup, net_teardown
+lib/commit.sh               ct_diff, ct_commit
+lib/judge.sh                judge_main, judge_setup, _judge_run, _judge_verdict
+lib/explain.sh              ct_explain
 dashboard/minibox_dash/     Textual app: collectors.py (data), widgets/, app.py, app.tcss
+dashboard/minibox_ui/       web control panel: server.py, commands.py, terminal.py, console.py, static/
 scripts/install.sh          installs deps, symlinks minibox, installs dashboard, enables controllers
 scripts/demo/               cpu_hog.sh, mem_hog.sh, fork_bomb.sh (mounted read-only at /demo in containers)
 tests/bats/  tests/py/
@@ -69,12 +75,14 @@ tests/bats/  tests/py/
   "created_at": "2026-12-07T21:39:55.123Z",  // ms precision keeps ordering stable
   "finished_at": null,
   "exit_code": null,
-  "limits": { "cpu": "0.5", "mem": "128M", "pids": 50 },
+  "limits": { "cpu": "0.5", "mem": "128M", "pids": 50, "cpu_weight": null },
   "cgroup": "/sys/fs/cgroup/minibox/mb_3f9a1c",
   "rootfs": "/var/lib/minibox/overlays/mb_3f9a1c/merged",
   "detached": true,
   "net": null,                    // run --net: {"ip": "10.88.0.2", "prefix": 16,
                                   //   "gateway": "10.88.0.1", "bridge": "mb0", "veth": "mbv3f9a1c"}
+  "isolated_net": false,          // run --no-net
+  "binds": [],                    // run -v: [{"src", "dst", "mode"}]
   "stop_requested": false,        // set by `stop` → final status "stopped" instead of "exited"
   "monitor_pid": 48190            // process that waits for the container (foreground run / shim)
 }
@@ -87,7 +95,7 @@ tests/bats/  tests/py/
 ```
 
 Types: `created`, `network` (`run --net`), `started`, `stopped`, `paused`, `resumed`, `exited`,
-`oom_kill`, `removed`; the dashboard adds `pids_max` lines it observes itself.
+`oom_kill`, `committed`, `removed`; the dashboard adds `pids_max` lines it observes itself.
 The engine writes all of them. `oom_kill` replaces `exited` when the container ends with
 `memory.events` `oom_kill` > 0 (recorded once, by `_run_finalize`).
 
@@ -99,7 +107,7 @@ The engine writes all of them. `oom_kill` replaces `exited` when the container e
 
 ## 5. The `run` sequence (core of the project)
 
-`minibox run [-d] [--cpu N] [--mem SIZE] [--pids N] [--net] <image> <cmd...>`
+`minibox run [-d] [--cpu N] [--cpu-weight N] [--mem SIZE] [--pids N] [--net | --no-net] [-v SRC:DST[:ro]] <image> <cmd...>`
 
 1. **Validate**: root, image exists, limits parse. Generate ID.
 2. **Filesystem (overlayfs)**:
@@ -109,6 +117,7 @@ The engine writes all of them. `oom_kill` replaces `exited` when the container e
    `mkdir /sys/fs/cgroup/minibox/<id>`, then write
    - `cpu.max` ← `"$((cpu*100000)) 100000"` (quota/period in µs; `0.5` → `50000 100000`)
    - `memory.max` ← bytes; `memory.swap.max` ← `0` (so the OOM killer actually fires)
+   - `cpu.weight` ← 1..10000 (`--cpu-weight`)
    - `pids.max` ← N; `memory.oom.group` ← `1` (OOM kills the whole container)
    Every container gets a cgroup, with or without limits (usage, freeze, kill need it).
 4. **State**: `containers/<id>.json` with `status: created` is written under the lock *first*
@@ -131,11 +140,14 @@ The engine writes all of them. `oom_kill` replaces `exited` when the container e
    - writes the ID to `/proc/sys/kernel/hostname` (per-UTS-namespace; the `hostname` tool rejects `_`),
    - mounts a tmpfs `/dev` with bind-mounted `null zero full random urandom tty`, a new `devpts`
      instance, `/dev/shm`, and `fd/stdin/stdout/stderr` symlinks,
-   - bind-mounts `scripts/demo` read-only at `/demo` (demo workloads),
+   - bind-mounts `scripts/demo` read-only at `/demo` (demo workloads), then the
+     volumes (`-v`) with `nosuid,nodev`,
    - (`--net`) blocks on the FIFO `overlays/<id>/net.sync` (opened read-write, `read -t 30`) until
      the host writes `ok`, then bind-mounts `overlays/<id>/resolv.conf` at `/etc/resolv.conf`,
-   - `exec env -i PATH=... HOME=/root TERM=... chroot <merged> <cmd...>` — clean environment,
-     PID stays 1.
+   - makes `/proc/sys` and similar read-only, then `pivot_root`s into `<merged>` and unmounts the
+     host's old root (`lib/harden.sh`),
+   - clears the environment and `exec`s `setpriv` (capabilities, `no_new_privs`, seccomp), which
+     `exec`s the command. PID stays 1.
 6. **Record PID**: host PID of container PID 1 = the child of the `unshare` process
    (`/proc/<unshare_pid>/task/<unshare_pid>/children`).
    **Network** (`--net`, `_run_release_net` → `net_setup`): veth pair `mbv<hex>`/`mbc<hex>`, move
@@ -143,7 +155,7 @@ The engine writes all of them. `oom_kill` replaces `exited` when the container e
    via `nsenter --net`: `lo` up, rename to `eth0`, address `/16`, default route via `10.88.0.1`.
    Write `ok` (or `fail`) into the FIFO; `network` event.
    **Ready**: wait until `/proc/<pid>/root` has the overlay's device:inode (`_wait_in_rootfs`,
-   i.e. PID 1 has chrooted). Only then state → `running`, `started` event — so `run -d` never
+   i.e. PID 1 has switched root). Only then state → `running`, `started` event — so `run -d` never
    returns a container whose `exec` would still land in the host's filesystem.
 7. **Foreground**: minibox installs a no-op `INT` handler and waits. Ctrl-C therefore reaches the
    container, not minibox (a handler, not "ignore", because ignored signals are inherited across
@@ -166,10 +178,13 @@ The engine writes all of them. `oom_kill` replaces `exited` when the container e
 | Command | Mechanism |
 |---|---|
 | `ps [-a]` | list state files; if container PID *and* `monitor_pid` are dead, finalize (exit code unknown); CPU % from two `cpu.stat` samples 0.25 s apart; MEM/PIDS from `memory.current`/`pids.current` vs max |
-| `exec <id> <cmd>` | `env -i ... sh -c 'echo $$ > cgroup.procs; exec nsenter --target <pid> --pid --mount --uts --ipc [--net] --root --wd -- <cmd>'` (join cgroup first); refused unless `running` |
+| `exec <id> <cmd>` | `env -i ... sh -c 'echo $$ > cgroup.procs; exec nsenter --target <pid> --pid --mount --uts --ipc [--net] --root --wd -- setpriv ... <cmd>'` (join cgroup first, drop the same privileges); refused unless `running` |
 | `stop [-t secs] <id...>` | `stop_requested=true`; thaw if paused; `SIGTERM` to PID 1; after `secs` (default 10) `cgroup.kill` + `SIGKILL`; wait for the shim to finalize (or finalize itself) |
 | `pause` / `resume` | write `1`/`0` to `cgroup.freeze`; wait for `cgroup.events` `frozen` |
 | `logs [-f] <id>` | `cat` / `tail -f --pid=<container pid>` of `logs/<id>.log` (detached only) |
+| `diff <id>` | list `upper/`: added, changed, deleted (whiteout) |
+| `commit <id> <image>` | freeze if running, copy `merged/` to a temp dir, rename into `images/` |
+| `explain <id>` | print namespaces, limits, files and privileges with the kernel file of each |
 | `rm [-f] <id...>` | must be stopped (or `-f` → stop with timeout 0); umount, delete overlay, `rmdir` cgroup, delete log + state |
 
 ## 7. Concurrency (synchronization)
@@ -240,14 +255,32 @@ The critical section is kept short: read JSON → modify with `jq` → write to 
   (used by `tests/bats/int_net.bats`, which runs on its own `mbtest0` / 10.99.0.0/16 via
   `MINIBOX_BRIDGE` / `MINIBOX_NET_PREFIX`).
 
-## 11. Error handling & cleanup
+## 11. Web control panel: `dashboard/minibox_ui/`
+
+- aiohttp server on 127.0.0.1:8090, run as root. Reads with the dashboard's collectors; every change
+  runs the `minibox` CLI (`actions.run_cli`), so state still has one writer.
+- `server.py` `guard`: random key per start (cookie), `Host` and `Origin` checks.
+- `terminal.py`: one pty per browser terminal, connected by a WebSocket. `console.py`: a prompt that
+  runs `minibox` commands only, never a shell.
+- `commands.py`: form values to `run` arguments. The default is no network and no shared folders.
+  Work that only stops at a limit is refused when that limit is not set.
+
+## 12. Judge: `lib/judge.sh`
+
+One fresh container per test: `--no-net`, one CPU, `/work` read-only, expected output kept outside.
+The loop polls the cgroup every 50 ms and kills the container when a limit is passed. Set-up CPU time
+(`overlays/<id>/setup_usec`) is subtracted. Verdict order: processes, memory, CPU time, wall clock,
+output size, signal, exit code, output.
+
+## 13. Error handling & cleanup
 
 - `trap` on `ERR`/`EXIT` in `run` rolls back partial setup (umount, rmdir cgroup, delete state).
 - Every module function returns non-zero on failure; `die` prints `minibox: error: ...`.
 - `minibox` refuses to run without root and without cgroup v2 (`/sys/fs/cgroup/cgroup.controllers`).
 
-## 12. Dependencies
+## 14. Dependencies
 
-bash ≥ 5, util-linux (`unshare`, `nsenter`, `mount`, `flock`, `chroot` from coreutils), `jq`,
-`iproute2` + `iptables` (networking only), Python ≥ 3.10 + `textual`. Testing: `bats`, `pytest`,
+bash ≥ 5, util-linux (`unshare`, `nsenter`, `mount`, `flock`, `setpriv`; ≥ 2.41 for seccomp), `jq`,
+`perl` (`pivot_root`), `iproute2` + `iptables` (networking only), Python ≥ 3.10 + `textual` + `aiohttp`.
+Details: [viva/dependencies.md](../viva/dependencies.md). Testing: `bats`, `pytest`,
 `shellcheck`.
