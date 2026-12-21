@@ -33,6 +33,12 @@ grep -qw overlay /proc/filesystems || modprobe overlay || fail "overlayfs not av
 ok "overlayfs"
 unshare --pid --fork --mount --uts --ipc true || fail "unshare could not create namespaces"
 ok "namespaces (pid mount uts ipc)"
+command -v setpriv >/dev/null && command -v perl >/dev/null || fail "setpriv (util-linux) and perl are required"
+if [[ "$(uname -m)" == x86_64 && "$(setpriv --help)" == *--seccomp-filter* ]]; then
+    ok "capabilities + seccomp"
+else
+    echo "  [note] capabilities only: seccomp needs x86_64 and util-linux 2.41 or newer"
+fi
 
 echo "==> Installing minibox"
 chmod +x "$repo/bin/minibox" "$repo"/scripts/*.sh

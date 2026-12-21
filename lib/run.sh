@@ -7,7 +7,7 @@
 #
 #   _run_prepare:  state "created" (+ IP if --net) → overlay_mount → cgroup + limits (→ bridge)
 #   _run_launch:   unshare(+fork) → container-init.sh (join cgroup, hostname, /dev, [wait for
-#                  network], chroot, exec) → record host PID, state "running" → [veth + IP] → wait
+#                  network], pivot_root, drop privileges, exec) → record host PID, state "running" → [veth + IP] → wait
 #   _run_finalize: state "exited" | "stopped" | "oom_killed" → overlay_umount, veth removed
 #
 # Foreground: minibox itself runs _run_launch and waits. Detached (-d): a "shim" process started
@@ -56,9 +56,9 @@ _find_container_pid() {
     return 1
 }
 
-# /proc/<pid>/root is the process's root directory (what chroot changed). Its path reads "/" from
+# /proc/<pid>/root is the process's root directory (what pivot_root changed). Its path reads "/" from
 # any namespace, so compare identities instead: device:inode equal to the overlay's merged dir
-# means the chroot has happened. Gives up when the process exits or after ~5 s.
+# means the switch has happened. Gives up when the process exits or after ~5 s.
 _wait_in_rootfs() {
     local pid="$1" root="$2" want _
     want="$(stat -c %d:%i "$root")"
@@ -244,7 +244,7 @@ _run_launch() {
     state_update "$id" '.monitor_pid = ($p | tonumber)' --arg p "$$"
 
     # unshare creates new namespaces and forks; the child (PID 1 inside) runs container-init.sh,
-    # which joins the cgroup, sets the hostname, builds /dev, then chroots and execs the command.
+    # which joins the cgroup, sets the hostname, builds /dev, then switches root and execs the command.
     #   --pid --fork       new PID namespace; the forked child is PID 1 in it
     #   --mount            private mount table (mounts inside don't reach the host)
     #   --uts              own hostname
@@ -261,8 +261,8 @@ _run_launch() {
     cpid="$(_find_container_pid "$unshare_pid")" || cpid=""
     [[ -z "$sync" ]] || _run_release_net "$id" "$cpid" "$sync"
 
-    # "running" only once PID 1 is inside its root filesystem: until container-init has called
-    # chroot, an `exec` (or anything else that trusts the status) would land in the host's /.
+    # "running" only once PID 1 is inside its root filesystem: until container-init has
+    # switched root, an `exec` (or anything else that trusts the status) would land in the host's /.
     if [[ -n "$cpid" ]]; then
         _wait_in_rootfs "$cpid" "$merged" || true
         state_update "$id" '.status = "running" | .pid = ($p | tonumber)' --arg p "$cpid"

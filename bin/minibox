@@ -17,6 +17,8 @@ source "$MB_HOME/lib/image.sh"
 source "$MB_HOME/lib/cgroup.sh"
 # shellcheck source=lib/net.sh
 source "$MB_HOME/lib/net.sh"
+# shellcheck source=lib/harden.sh
+source "$MB_HOME/lib/harden.sh"
 # shellcheck source=lib/run.sh
 source "$MB_HOME/lib/run.sh"
 # shellcheck source=lib/lifecycle.sh
