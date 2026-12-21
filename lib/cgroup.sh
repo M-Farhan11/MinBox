@@ -8,6 +8,9 @@
 #   cpu     cpu.max = "<quota> <period>" — CFS bandwidth control: the group may run for <quota> µs
 #           of CPU time per <period> µs, summed over all CPUs; then it is throttled (not
 #           scheduled) until the next period.                                    → CPU SCHEDULING
+#           cpu.weight = 1..10000 (default 100) — a proportional share, not a cap: when several
+#           groups want the same CPU, each gets weight / (sum of weights). An idle CPU is never
+#           withheld, so a low weight costs nothing while nobody else is running.
 #   memory  memory.max — hard limit on RAM (anon + page cache). When reclaim cannot get the group
 #           below it, the kernel's OOM killer kills a process in the group.     → MEMORY MGMT
 #   pids    pids.max — fork()/clone() fail with EAGAIN once the group has this many tasks.
@@ -55,7 +58,7 @@ cg_create() {
 
 # Validate limit strings before anything is created. Prints nothing; dies on bad input.
 cg_validate_limits() {
-    local cpu="$1" mem="$2" pids="$3"
+    local cpu="$1" mem="$2" pids="$3" weight="${4:-}"
     if [[ -n "$cpu" ]]; then
         if [[ ! "$cpu" =~ ^[0-9]+(\.[0-9]+)?$ ]] \
            || ! awk -v c="$cpu" 'BEGIN { exit !(c >= 0.01) }'; then
@@ -68,11 +71,16 @@ cg_validate_limits() {
             die "invalid --pids '$pids' (positive integer)"
         fi
     fi
+    if [[ -n "$weight" ]]; then
+        if [[ ! "$weight" =~ ^[1-9][0-9]{0,4}$ ]] || (( weight > 10000 )); then
+            die "invalid --cpu-weight '$weight' (integer from 1 to 10000, default 100)"
+        fi
+    fi
 }
 
-# cg_set_limits <id> <cpu> <mem> <pids> — any of the three may be empty ("no limit").
+# cg_set_limits <id> <cpu> <mem> <pids> [weight] — any of them may be empty ("no limit").
 cg_set_limits() {
-    local dir cpu="$2" mem="$3" pids="$4" quota
+    local dir cpu="$2" mem="$3" pids="$4" weight="${5:-}" quota
     dir="$(cg_path "$1")"
     if [[ -n "$cpu" ]]; then
         # 0.5 CPUs → 50000 µs of CPU time every 100000 µs.
@@ -85,6 +93,7 @@ cg_set_limits() {
         [[ ! -f "$dir/memory.swap.max" ]] || echo 0 >"$dir/memory.swap.max"
     fi
     [[ -z "$pids" ]] || echo "$pids" >"$dir/pids.max"
+    [[ -z "$weight" ]] || echo "$weight" >"$dir/cpu.weight"
     # On OOM, kill the whole container rather than one process in it: a container is one unit,
     # and a half-killed container (e.g. a dead worker under a live shell) is worse than a dead one.
     [[ ! -f "$dir/memory.oom.group" ]] || echo 1 >"$dir/memory.oom.group"
