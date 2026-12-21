@@ -33,9 +33,14 @@ Every test uses its own `MINIBOX_ROOT` under the bats temp dir — tests never t
 | `unit_state.bats` | 9 | state round trip, atomic write, update, list order, resolve_id, **25-process flock race**, re-entrant lock, events |
 | `int_image.bats` | 2 | import/list/rm, rejects duplicates / bad names / non-rootfs |
 | `int_run.bats` | 12 | PID 1, private /proc, hostname, ns inodes differ, exit codes, 127, CoW + whiteout, clean image per container, /dev, events, no leaked mounts, args passed through verbatim |
-| `int_limits.bats` | 7 | limit files written, unlimited default, all processes in the cgroup, **CPU cap measured**, **OOM → oom_killed**, **fork bomb held at pids.max**, invalid limits rejected |
+| `int_limits.bats` | 9 | **CPU shares 3:1 by weight**, limit files written, unlimited default, all processes in the cgroup, **CPU cap measured**, **OOM → oom_killed**, **fork bomb held at pids.max**, invalid limits rejected |
 | `int_net.bats` | 8 | own netns with only `lo` + `eth0`, IP/route from state, container ↔ bridge ↔ container + host → container ping, veth on bridge + NAT rule + ip_forward, no `--net` = host netns, **command starts after the network is up**, **6 parallel `run --net` → distinct IPs**, veth removed on stop/rm + IP reused, DNS without loopback stubs. Runs on its own bridge `mbtest0` / 10.99.0.0/16 and removes it afterwards |
 | `int_lifecycle.bats` | 12 | run -d + logs, detached exit code, ps/ps -a, exec (ns + cgroup + exit code), stop via SIGTERM, stop → SIGKILL fallback, pause/resume (no CPU while frozen), stop/rm of paused, logs -f, rm cleanup (state/overlay/log/cgroup/mount), ps repairs dead shim, **10 parallel run -d** |
+| `int_harden.bats` | 8 | capabilities, no_new_privs, seccomp, read-only kernel settings, pivot_root, clean environment, exec restricted too, symlinked image refused |
+| `int_commit.bats` | 5 | diff added/changed/deleted, commit of stopped and running containers, bad names |
+| `int_volumes.bats` | 4 | shared folder and `:ro`, single file, bad volumes, `--no-net` |
+| `int_judge.bats` | 8 | every verdict, solution cannot see answers or use the network, C and Python examples |
+| `int_explain.bats` | 3 | running, unlimited and ended containers |
 
 Container suites remove every container they created in `teardown_file` (`remove_all_containers`).
 
@@ -44,10 +49,11 @@ Dashboard (pytest, `tests/py/`, no root needed, fake trees under `tmp_path`):
 | File | Tests | Covers |
 |---|---|---|
 | `test_smoke.py` | 1 | package imports |
-| `test_collectors.py` | 17 | state list order + bad JSON skipped, every cgroup file parsed, `max` = unlimited, missing cgroup, CPU % from two samples, ns inodes + NSpid from fake `/proc`, dead process, events newest-first, byte formatting, **process list + tree** (zombie, `)` in comm, PID gone mid-read), image list |
+| `test_collectors.py` | 13 | state list order + bad JSON skipped, every cgroup file parsed, `max` = unlimited, missing cgroup, CPU % from two samples, ns inodes + NSpid from fake `/proc`, dead process, events newest-first, byte formatting, **process list + tree** (zombie, `)` in comm, PID gone mid-read), image list |
 | `test_actions.py` | 5 | `run -d` args from the form (shlex, limits, `--net`), presets valid, fake CLI success/error message, missing binary |
+| `test_ui.py` | 13 | form → `run` arguments, work refused without a limit, key and origin checks, shell over a pty, fake CLI |
 | `test_model.py` | 6 | CPU needs two samples + history, OOM trip latches → acknowledge → re-trips on next kill, pids trip (fork bomb), pids.max refusals logged once per burst, oom_killed with no cgroup, frozen = paused |
-| `test_app.py` | 4 | headless Textual: rows shown, `a` acknowledges the selected trip; empty state; **actions end-to-end with a fake `minibox`** (resume greyed for a running container, stop confirm → `stop -t 5`, failing pause → error toast, new-container form → `run -d --mem 64M …`); process panel |
+| `test_app.py` | 5 | headless Textual: rows shown, `a` acknowledges the selected trip; empty state; **actions end-to-end with a fake `minibox`** (resume greyed for a running container, stop confirm → `stop -t 5`, failing pause → error toast, new-container form → `run -d --mem 64M …`); process panel |
 
 Phase 6 run: 33/33 passing (WSL2, 2026-12-07). Live check from the dashboard alone: new fork bomb
 (`--pids 12`) → tree 12/12 → pause → resume → logs → stop → remove, nothing left behind.
@@ -56,7 +62,10 @@ Phase 5 run: 23/23 passing (WSL2, Python 3.14, Textual 8.2.8, 2026-12-07). Live 
 containers (CPU hog at `--cpu 0.5`, mem hog at `--mem 32M`, fork bomb at `--pids 30`) — dashboard
 showed CPU held at 50 %, `OOM TRIP`, and `PIDS TRIP` with 11 refused forks.
 
-Last run: 56/56 passing, twice in a row, no leftover cgroups, mounts, bridge or rules (WSL2
+**Last full run (WSL2 Ubuntu, 2026-12-21): bats 86/86, pytest 59/59 (some of the 43 test functions
+run with several inputs), shellcheck clean.** Not yet run on a fresh Ubuntu VM.
+
+Phase 7 run: 56/56 passing, twice in a row, no leftover cgroups, mounts, bridge or rules (WSL2
 Ubuntu 26.04, kernel 6.18, 2026-12-07). The first full run after Phase 7 exposed a start-up race
 (exec right after `run -d` could see the host's `/proc`); fixed with `_wait_in_rootfs`, and the
 exec test now runs immediately after `run -d` on purpose.

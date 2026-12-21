@@ -31,7 +31,7 @@ keeps state under `/var/lib/minibox` (ext4), so this is fine.
 
 ```bash
 sudo apt update
-sudo apt install -y util-linux jq iproute2 iptables curl shellcheck bats python3-venv python3-pip
+sudo apt install -y util-linux jq iproute2 iptables curl perl shellcheck bats python3-venv python3-pip
 ```
 
 Or run `sudo scripts/install.sh` (Phase 1+).
@@ -42,7 +42,7 @@ Or run `sudo scripts/install.sh` (Phase 1+).
 stat -fc %T /sys/fs/cgroup                 # cgroup2fs
 cat /sys/fs/cgroup/cgroup.controllers      # should include: cpu memory pids
 grep overlay /proc/filesystems             # nodev overlay
-unshare --version                          # util-linux >= 2.36
+unshare --version                          # util-linux; the seccomp filter needs >= 2.41
 ```
 
 ## Base image
@@ -60,6 +60,8 @@ into it and links `/usr/local/bin/minibox-dash`. Then:
 ```bash
 sudo minibox-dash          # needs root to read other processes' /proc/<pid>/ns
 ```
+
+The same script installs the web control panel: `sudo minibox-ui` (`--port`, `--no-open`).
 
 For development, install it editable with the test extras into the same venv:
 

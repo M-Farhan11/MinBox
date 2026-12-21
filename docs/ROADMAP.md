@@ -51,6 +51,9 @@ Record any deviation from the proposal here (date — decision — reason).
 - 2026-12-07 — Networking: FIFO handshake so the user's command never starts before `eth0` is configured; DNS via a bind-mounted `resolv.conf` (not in the proposal, needed for `wget`/`nslookup` in the demo). Bridge/subnet overridable (`MINIBOX_BRIDGE`, `MINIBOX_NET_PREFIX`) so tests don't touch `mb0`.
 - 2026-12-07 — `running` now means "PID 1 has chrooted" (`_wait_in_rootfs`) — fixes a start-up race found by the Phase 7 test run.
 - 2026-12-07 — Phase 7 (optional) done in week 1 (ahead of plan).
+- 2026-12-21 — Hardening added (capabilities, `no_new_privs`, seccomp, `pivot_root` instead of the proposal's `chroot`) — container root could otherwise escape to the host's file system.
+- 2026-12-21 — `--cpu-weight` added — `cpu.weight` is listed in the proposal's concept table.
+- 2026-12-21 — Beyond the proposal: `diff`/`commit`, volumes, `--no-net`, `judge`, `explain`, web control panel (`minibox-ui`, adds `aiohttp`).
 
 ## Risks
 

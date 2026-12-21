@@ -13,8 +13,8 @@ Status legend: ⬜ not started · 🟨 in progress · ✅ done
 | 5 | Dashboard core | ✅ | 1 |
 | 6 | Dashboard advanced + actions | ✅ | 1 |
 | 7 | Networking (optional) | ✅ | 1 |
-| 8 | Testing, hardening, UI polish | ⬜ | 3 |
-| 9 | Report, demo, viva prep | ⬜ | 3 |
+| 8 | Testing, hardening, UI polish | 🟨 | 3 |
+| 9 | Report, demo, viva prep | 🟨 | 3 |
 
 ---
 
@@ -135,15 +135,20 @@ them; veth gone after stop; full suite 56/56 twice in a row (WSL2, 2026-12-07).
 ## Phase 8 — Testing, hardening, UI polish
 
 - [ ] bats suite for every command (incl. error paths), run as root in VM
-- [ ] pytest coverage for collectors
-- [ ] shellcheck clean
+- [x] pytest coverage for collectors
+- [x] shellcheck clean (2026-12-21)
+- [x] Hardening: capabilities, `no_new_privs`, seccomp, `pivot_root`, read-only `/proc/sys`
+- [x] Extras: `--cpu-weight`, `diff`/`commit`, volumes, `--no-net`, `judge`, `explain`, web panel
+- [x] Full suite in WSL2: bats 86/86, pytest 59/59 (2026-12-21)
 - [ ] Leak check script: no stale mounts / cgroups / state after `rm`
 - [ ] Dashboard visual redesign with design skill (impeccable / unslop) — `app.tcss` + layout
 - [ ] Fresh-VM install test via `install.sh`
 
 ## Phase 9 — Report, demo, viva
 
-- [ ] `docs/REVIEW.md` complete — every feature, code pointer, Q&A
+- [x] `docs/REVIEW.md` complete — every feature, code pointer, Q&A
+- [x] `viva/`: Architecture, features, dependencies, userflow
+- [x] `docs/vivaprep.docx`: questions and answers, divided between the four members
 - [ ] Demo script (`docs/TESTING.md` §Demo) rehearsed end-to-end, timed
 - [ ] Final report (OS concept per feature, screenshots, test results)
 - [ ] Screenshots / recording of dashboard
