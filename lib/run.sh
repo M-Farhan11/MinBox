@@ -81,6 +81,7 @@ Run <cmd> (default: /bin/sh) as PID 1 of a new container built from <image>.
 Options:
   -d, --detach        Run in the background and print the container ID
       --cpu N         CPU limit in cores, e.g. 0.5           (cgroup cpu.max)
+      --cpu-weight N  Share of a busy CPU, 1-10000, default 100 (cgroup cpu.weight)
       --mem SIZE      Memory limit, e.g. 128M; OOM-kill above (cgroup memory.max)
       --pids N        Maximum number of processes            (cgroup pids.max)
       --net           Own network namespace: eth0 on bridge mb0 (10.88.0.0/16), NAT out
@@ -93,13 +94,15 @@ EOF
 # ---------------------------------------------------------------- run ----------------------------
 
 run_container() {
-    local detach=0 cpu="" mem="" pids="" net=0
+    local detach=0 cpu="" weight="" mem="" pids="" net=0
 
     while [[ $# -gt 0 ]]; do
         case "$1" in
             -d|--detach) detach=1; shift ;;
             --cpu)   cpu="${2:-}";  shift 2 || die "--cpu needs a value" ;;
             --cpu=*) cpu="${1#*=}"; shift ;;
+            --cpu-weight)   weight="${2:-}"; shift 2 || die "--cpu-weight needs a value" ;;
+            --cpu-weight=*) weight="${1#*=}"; shift ;;
             --mem)   mem="${2:-}";  shift 2 || die "--mem needs a value" ;;
             --mem=*) mem="${1#*=}"; shift ;;
             --pids)  pids="${2:-}"; shift 2 || die "--pids needs a value" ;;
@@ -118,7 +121,7 @@ run_container() {
     local cmd=("$@")
     (( ${#cmd[@]} )) || cmd=(/bin/sh)
 
-    cg_validate_limits "$cpu" "$mem" "$pids"
+    cg_validate_limits "$cpu" "$mem" "$pids" "$weight"
     (( net == 0 )) || net_require
 
     require_root
@@ -127,7 +130,7 @@ run_container() {
     local lower id
     lower="$(image_path "$image")"
 
-    id="$(_run_prepare "$image" "$lower" "$detach" "$net" "$cpu" "$mem" "$pids" "${cmd[@]}")"
+    id="$(_run_prepare "$image" "$lower" "$detach" "$net" "$cpu" "$mem" "$pids" "$weight" "${cmd[@]}")"
 
     if (( detach )); then
         _run_detach "$id"
@@ -138,8 +141,8 @@ run_container() {
 
 # Create state, overlay and cgroup for a new container; print its ID. Rolls back on failure.
 _run_prepare() {
-    local image="$1" lower="$2" detach="$3" net="$4" cpu="$5" mem="$6" pids="$7"
-    shift 7
+    local image="$1" lower="$2" detach="$3" net="$4" cpu="$5" mem="$6" pids="$7" weight="$8"
+    shift 8
     local id dir
 
     # Reserve an ID and write the initial state under the lock, so two concurrent `run`s
@@ -150,12 +153,13 @@ _run_prepare() {
     jq -n --arg id "$id" --arg image "$image" --arg at "$(now_iso)" \
           --arg cg "$(cg_path "$id")" --arg rootfs "$dir/merged" \
           --argjson detached "$( (( detach )) && echo true || echo false )" \
-          --arg cpu "$cpu" --arg mem "$mem" --arg pids "$pids" \
+          --arg cpu "$cpu" --arg mem "$mem" --arg pids "$pids" --arg weight "$weight" \
           '{id: $id, image: $image, command: $ARGS.positional, status: "created",
             pid: null, created_at: $at, finished_at: null, exit_code: null,
             limits: {cpu: ($cpu | if . == "" then null else . end),
                      mem: ($mem | if . == "" then null else . end),
-                     pids: ($pids | if . == "" then null else tonumber end)},
+                     pids: ($pids | if . == "" then null else tonumber end),
+                     cpu_weight: ($weight | if . == "" then null else tonumber end)},
             cgroup: $cg, rootfs: $rootfs, detached: $detached, net: null,
             stop_requested: false}' \
           --args -- "$@" | state_write "$id"   # "--": a "-c" in the command is not a jq option
@@ -171,13 +175,13 @@ _run_prepare() {
 
     overlay_mount "$id" "$lower"
     cg_create "$id"
-    cg_set_limits "$id" "$cpu" "$mem" "$pids"
+    cg_set_limits "$id" "$cpu" "$mem" "$pids" "$weight"
     if (( net )); then net_init_bridge; fi
     trap - ERR EXIT
 
     local ip=""
     if (( net )); then ip="$(state_get "$id" .net.ip)"; fi
-    event_append "$id" created "image $image${cpu:+, cpu $cpu}${mem:+, mem $mem}${pids:+, pids $pids}${ip:+, ip $ip}"
+    event_append "$id" created "image $image${cpu:+, cpu $cpu}${weight:+, cpu weight $weight}${mem:+, mem $mem}${pids:+, pids $pids}${ip:+, ip $ip}"
     printf '%s\n' "$id"
 }
 

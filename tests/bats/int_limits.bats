@@ -87,3 +87,26 @@ setup()         { require_container_env; }
     [ "$status" -eq 1 ]; [[ "$output" == *"invalid size"* ]]
     [ "$(ls "$MINIBOX_ROOT/containers" | wc -l)" -eq "$before" ]
 }
+
+@test "CPU shares: weight 300 vs 100 on the same CPU gives about 3:1" {
+    # Pinned to CPU 0 (affinity is inherited), so the two containers really compete.
+    a="$(taskset -c 0 bash "$MB" run -d --cpu-weight 300 alpine sh /demo/cpu_hog.sh)"
+    b="$(taskset -c 0 bash "$MB" run -d --cpu-weight 100 alpine sh /demo/cpu_hog.sh)"
+    [ "$(cat "$(cgdir "$a")/cpu.weight")" = 300 ]
+    [ "$(st "$b" .limits.cpu_weight)" = 100 ]
+    use() { awk '$1 == "usage_usec" { print $2 }' "$(cgdir "$1")/cpu.stat"; }
+    a0="$(use "$a")"; b0="$(use "$b")"
+    sleep 3
+    da=$(( $(use "$a") - a0 )); db=$(( $(use "$b") - b0 ))
+    echo "weights 300:100 used ${da}us : ${db}us" >&3
+    [ $(( da * 10 )) -gt $(( db * 22 )) ]      # ratio 2.2 .. 4.0
+    [ $(( da * 10 )) -lt $(( db * 40 )) ]
+    bash "$MB" rm -f "$a" "$b"
+}
+
+@test "invalid --cpu-weight is rejected" {
+    for w in 0 10001 abc 1.5; do
+        run bash "$MB" run --cpu-weight "$w" alpine true
+        [ "$status" -eq 1 ]; [[ "$output" == *"invalid --cpu-weight"* ]]
+    done
+}
