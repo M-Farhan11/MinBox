@@ -15,7 +15,10 @@
 
 # Files the engine itself puts in upper (mount points), not changes made by the container.
 _diff_is_engine_file() {
-    local upper="$1" rel="$2"
+    local upper="$1" rel="$2" binds="$3"
+    if [[ $'\n'"$binds"$'\n' == *$'\n'"/$rel"$'\n'* ]]; then       # mount point of a volume
+        [[ -z "$(find "$upper/$rel" -maxdepth 0 -empty)" ]] || return 0
+    fi
     case "$rel" in
         demo) [[ -d "$upper/demo" && -z "$(ls -A "$upper/demo")" ]] ;;
         etc/resolv.conf) [[ -f "$upper/$rel" && ! -s "$upper/$rel" ]] ;;
@@ -28,16 +31,17 @@ _diff_is_engine_file() {
 ct_diff() {
     [[ $# -eq 1 ]] || die "usage: minibox diff <id>"
     require_root
-    local id upper lower path rel
+    local id upper lower path rel binds
     id="$(_lc_target "$1")"
     upper="$(overlay_dir "$id")/upper"
     lower="$(image_path "$(state_get "$id" .image)")"
     [[ -d "$upper" ]] || die "no overlay for $id"
+    binds="$(state_get "$id" '.binds // [] | .[].dst')"
 
     # -print0: file names may contain anything except NUL, even newlines.
     while IFS= read -r -d '' path; do
         rel="${path#"$upper"/}"
-        _diff_is_engine_file "$upper" "$rel" && continue
+        _diff_is_engine_file "$upper" "$rel" "$binds" && continue
         if [[ -c "$path" && "$(stat -c %t:%T "$path")" == 0:0 ]]; then
             printf 'D /%s\n' "$rel"
         elif [[ -e "$lower/$rel" || -L "$lower/$rel" ]]; then

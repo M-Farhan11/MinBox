@@ -72,6 +72,21 @@ if [[ -n "$demo" ]]; then
     mount --bind -o ro "$demo" "$root/demo"
 fi
 
+# Volumes (run -v): one "source<TAB>target<TAB>mode" per line. A bind mount shows an existing host
+# file or directory at a second place; nosuid/nodev: no setuid programs or devices through it.
+while IFS=$'\t' read -r src dst mode; do
+    [[ -n "$src" ]] || continue
+    require_inside "$dst"
+    if [[ -d "$src" ]]; then
+        mkdir -p "$root$dst"
+    else
+        mkdir -p "$(dirname "$root$dst")"
+        touch "$root$dst"
+    fi
+    mount --bind "$src" "$root$dst"
+    mount -o "remount,bind,nosuid,nodev,$mode" "$root$dst"
+done <<<"${MB_BINDS:-}"
+
 # 3. Network (run --net): synchronise with the host. Opening the FIFO read-write never blocks
 #    (we are a reader and a writer), so the host's open-for-write succeeds at once; `read` then
 #    blocks until the host's verdict arrives — no busy waiting, and a timeout if it never does.

@@ -85,6 +85,9 @@ Options:
       --mem SIZE      Memory limit, e.g. 128M; OOM-kill above (cgroup memory.max)
       --pids N        Maximum number of processes            (cgroup pids.max)
       --net           Own network namespace: eth0 on bridge mb0 (10.88.0.0/16), NAT out
+      --no-net        Empty network namespace: no network at all
+  -v, --volume SRC:DST[:ro]
+                      Show host file/directory SRC at DST inside (bind mount)
   -h, --help          Show this help
 
 Demo workloads are mounted read-only at /demo inside every container.
@@ -94,7 +97,7 @@ EOF
 # ---------------------------------------------------------------- run ----------------------------
 
 run_container() {
-    local detach=0 cpu="" weight="" mem="" pids="" net=0
+    local detach=0 cpu="" weight="" mem="" pids="" net=0 isolated=0 binds="[]"
 
     while [[ $# -gt 0 ]]; do
         case "$1" in
@@ -108,6 +111,9 @@ run_container() {
             --pids)  pids="${2:-}"; shift 2 || die "--pids needs a value" ;;
             --pids=*) pids="${1#*=}"; shift ;;
             --net)   net=1; shift ;;
+            --no-net) isolated=1; shift ;;
+            -v|--volume) binds="$(run_add_bind "$binds" "${2:-}")" || exit 1; shift 2 ;;
+            --volume=*)  binds="$(run_add_bind "$binds" "${1#*=}")" || exit 1; shift ;;
             -h|--help) run_usage; return 0 ;;
             --) shift; break ;;
             -*) die "unknown option '$1' (see: minibox run --help)" ;;
@@ -122,6 +128,7 @@ run_container() {
     (( ${#cmd[@]} )) || cmd=(/bin/sh)
 
     cg_validate_limits "$cpu" "$mem" "$pids" "$weight"
+    (( net == 0 || isolated == 0 )) || die "--net and --no-net exclude each other"
     (( net == 0 )) || net_require
 
     require_root
@@ -130,7 +137,8 @@ run_container() {
     local lower id
     lower="$(image_path "$image")"
 
-    id="$(_run_prepare "$image" "$lower" "$detach" "$net" "$cpu" "$mem" "$pids" "$weight" "${cmd[@]}")"
+    id="$(_run_prepare "$image" "$lower" "$detach" "$net" "$cpu" "$mem" "$pids" "$weight" \
+        "$isolated" "$binds" "${cmd[@]}")"
 
     if (( detach )); then
         _run_detach "$id"
@@ -139,10 +147,26 @@ run_container() {
     fi
 }
 
+# run_add_bind <json array> <src:dst[:ro]> — validate a -v option, print the array with it added.
+run_add_bind() {
+    local list="$1" spec="$2" src dst mode="" rest
+    IFS=: read -r src dst mode rest <<<"$spec"
+    [[ -n "$src" && "$dst" == /* && -z "$rest" && "$spec" != *[$'\t\n']* ]] \
+        || die "invalid volume '$spec' (use: -v /host/path:/container/path[:ro])"
+    [[ -z "$mode" || "$mode" == ro || "$mode" == rw ]] || die "invalid volume mode '$mode' (ro or rw)"
+    [[ -e "$src" ]] || die "volume source does not exist: $src"
+    dst="$(realpath -ms "$dst")"
+    case "$dst/" in
+        /|//|/proc/*|/dev/*) die "cannot mount a volume at '$dst'" ;;
+    esac
+    jq -c --arg src "$(readlink -f "$src")" --arg dst "$dst" --arg mode "${mode:-rw}" \
+        '. + [{src: $src, dst: $dst, mode: $mode}]' <<<"$list"
+}
+
 # Create state, overlay and cgroup for a new container; print its ID. Rolls back on failure.
 _run_prepare() {
-    local image="$1" lower="$2" detach="$3" net="$4" cpu="$5" mem="$6" pids="$7" weight="$8"
-    shift 8
+    local image="$1" lower="$2" detach="$3" net="$4" cpu="$5" mem="$6" pids="$7" weight="$8" isolated="$9" binds="${10}"
+    shift 10
     local id dir
 
     # Reserve an ID and write the initial state under the lock, so two concurrent `run`s
@@ -154,6 +178,7 @@ _run_prepare() {
           --arg cg "$(cg_path "$id")" --arg rootfs "$dir/merged" \
           --argjson detached "$( (( detach )) && echo true || echo false )" \
           --arg cpu "$cpu" --arg mem "$mem" --arg pids "$pids" --arg weight "$weight" \
+          --argjson isolated "$isolated" --argjson binds "$binds" \
           '{id: $id, image: $image, command: $ARGS.positional, status: "created",
             pid: null, created_at: $at, finished_at: null, exit_code: null,
             limits: {cpu: ($cpu | if . == "" then null else . end),
@@ -161,6 +186,7 @@ _run_prepare() {
                      pids: ($pids | if . == "" then null else tonumber end),
                      cpu_weight: ($weight | if . == "" then null else tonumber end)},
             cgroup: $cg, rootfs: $rootfs, detached: $detached, net: null,
+            isolated_net: ($isolated == 1), binds: $binds,
             stop_requested: false}' \
           --args -- "$@" | state_write "$id"   # "--": a "-c" in the command is not a jq option
 
@@ -238,7 +264,12 @@ _run_launch() {
         rm -f "$sync"
         mkfifo -m 600 "$sync"
         net_resolv_conf >"$(overlay_dir "$id")/resolv.conf"
+    elif [[ "$(state_get "$id" .isolated_net)" == true ]]; then
+        # --no-net: a new network namespace that nobody plugs a cable into (only a "down" lo).
+        ns+=(--net)
     fi
+    local binds
+    binds="$(state_get "$id" '.binds // [] | .[] | "\(.src)\t\(.dst)\t\(.mode)"')"
     # Remember who is waiting for this container: `ps` only repairs the status of a dead
     # container itself if this process is gone too.
     state_update "$id" '.monitor_pid = ($p | tonumber)' --arg p "$$"
@@ -254,7 +285,7 @@ _run_launch() {
     #   --kill-child       if unshare dies, the kernel SIGKILLs the container
     # It runs as a background job so we can learn its PID; `<&0` keeps the terminal as its stdin
     # (non-interactive bash would otherwise give background jobs /dev/null).
-    MB_NET_SYNC="$sync" unshare "${ns[@]}" \
+    MB_NET_SYNC="$sync" MB_BINDS="$binds" unshare "${ns[@]}" \
             --mount-proc="$merged/proc" --kill-child \
             bash "$MB_HOME/lib/container-init.sh" "$id" "$merged" "$cg" "${cmd[@]}" <&0 &
     local unshare_pid=$! cpid

@@ -38,7 +38,8 @@ Images:
   image rm <name>                       Remove an image (no container may use it)
 
 Containers:
-  run [-d] [--cpu N] [--cpu-weight N] [--mem SIZE] [--pids N] [--net] <image> <cmd...>
+  run [-d] [--cpu N] [--cpu-weight N] [--mem SIZE] [--pids N]
+      [--net | --no-net] [-v SRC:DST[:ro]] <image> <cmd...>
                                         Run a command in a new container
   ps [-a]                               List containers (-a: include stopped)
   exec <id> <cmd...>                    Run a command inside a running container
